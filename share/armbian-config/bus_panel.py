@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 import a733_io
+import a733_lcd
 import a733_panel
 import header_panel as header
 import i2c_clocks
@@ -277,7 +278,11 @@ def describe(work, target, dt, devices, locks, board):
               else header.conflict_messages(candidate["pins"]))
     try:
         if board == "a733":
-            a733_panel.validate_stock_pwm(trees[1], (work/"after").read_text())
+            after_text = (work/"after").read_text()
+            a733_panel.validate_stock_pwm(trees[1], after_text)
+            stock = a733_io.environment(after_text).get("overlays", "").split()
+            if any(n.removeprefix("sun60i-a733-") == a733_lcd.STOCK for n in stock):
+                a733_lcd.validate(trees[1])
         routes, releases = plan_routes(target, catalog, before_text)
         # SPI1 has its own full SPI tree/clock validator.
         mux_routes = [r for r in routes if r.group != "SPI1"]

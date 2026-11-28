@@ -1,0 +1,65 @@
+--- a/edt-ft5x06.c
++++ b/edt-ft5x06.c
+@@ -85 +84,0 @@
+-#define FIRST_POLL_DELAY_MS		300	/* in addition to the above */
+@@ -158,2 +156,0 @@
+-	struct timer_list timer;
+-	struct work_struct work_i2c_poll;
+@@ -407 +404 @@
+-static void edt_ft5x06_ts_irq_poll_timer(struct timer_list *t)
++static void edt_ft5x06_poll(struct input_dev *input)
+@@ -409 +406 @@
+-	struct edt_ft5x06_ts_data *tsdata = from_timer(tsdata, t, timer);
++	struct edt_ft5x06_ts_data *tsdata = input_get_drvdata(input);
+@@ -411,10 +408,4 @@
+-	schedule_work(&tsdata->work_i2c_poll);
+-	mod_timer(&tsdata->timer, jiffies + msecs_to_jiffies(POLL_INTERVAL_MS));
+-}
+-
+-static void edt_ft5x06_ts_work_i2c_poll(struct work_struct *work)
+-{
+-	struct edt_ft5x06_ts_data *tsdata = container_of(work,
+-			struct edt_ft5x06_ts_data, work_i2c_poll);
+-
+-	edt_ft5x06_ts_isr(0, tsdata);
++	mutex_lock(&tsdata->mutex);
++	if (!tsdata->factory_mode)
++		edt_ft5x06_ts_isr(0, tsdata);
++	mutex_unlock(&tsdata->mutex);
+@@ -693 +684,2 @@
+-	disable_irq(client->irq);
++	if (client->irq)
++		disable_irq(client->irq);
+@@ -736 +728,2 @@
+-	enable_irq(client->irq);
++	if (client->irq)
++		enable_irq(client->irq);
+@@ -777 +770,2 @@
+-	enable_irq(client->irq);
++	if (client->irq)
++		enable_irq(client->irq);
+@@ -1433,6 +1427,5 @@
+-		INIT_WORK(&tsdata->work_i2c_poll,
+-			  edt_ft5x06_ts_work_i2c_poll);
+-		timer_setup(&tsdata->timer, edt_ft5x06_ts_irq_poll_timer, 0);
+-		tsdata->timer.expires =
+-			jiffies + msecs_to_jiffies(FIRST_POLL_DELAY_MS);
+-		add_timer(&tsdata->timer);
++		input_set_drvdata(input, tsdata);
++		error = input_setup_polling(input, edt_ft5x06_poll);
++		if (error)
++			return error;
++		input_set_poll_interval(input, POLL_INTERVAL_MS);
+@@ -1464,4 +1456,0 @@
+-	if (!client->irq) {
+-		del_timer(&tsdata->timer);
+-		cancel_work_sync(&tsdata->work_i2c_poll);
+-	}
+@@ -1499 +1488,2 @@
+-	disable_irq(tsdata->client->irq);
++	if (tsdata->client->irq)
++		disable_irq(tsdata->client->irq);
+@@ -1561 +1551,2 @@
+-		enable_irq(tsdata->client->irq);
++		if (tsdata->client->irq)
++			enable_irq(tsdata->client->irq);

@@ -225,6 +225,8 @@ def compose(root, text, output, *, check_clocks=True):
         candidates = [stock / f"{prefix}-{name}.dtbo" for prefix in prefixes] + [stock / (name+".dtbo")]
         path = next((p for p in candidates if p.is_file()), None)
         if path is None:
+            if name.removeprefix("sun60i-a733-") == "waveshare-16239":
+                raise ValueError("Установите пакет opi-zero3w-waveshare-16239 для выбранного ядра.")
             raise ValueError(f"Missing stock overlay {name}")
         blobs.append(path)
     selected = {}

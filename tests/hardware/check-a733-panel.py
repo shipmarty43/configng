@@ -21,11 +21,13 @@ cli.add_argument("prefix", type=Path, nargs="?")
 group = cli.add_mutually_exclusive_group()
 group.add_argument("--transition-only", action="store_true")
 group.add_argument("--reverse-only", action="store_true")
+group.add_argument("--lcd-only", action="store_true", help="requires the Waveshare 16239 companion DTBO in vendor/overlay")
 args = cli.parse_args()
 vendor, gui = args.vendor.resolve(), args.gui.resolve()
 prefix = args.prefix.resolve() if args.prefix else repo
 sys.path[:0] = [str(gui), str(prefix/"share/armbian-config")]
 import a733_io as io
+import a733_lcd as lcd
 import a733_panel
 from bus_panel import live_tree
 from core import bus_panel as client
@@ -42,7 +44,7 @@ def sysfs(dt, dest):
             (path/key).write_bytes(val)
 
 
-def native_dialog(helper, undo, *, reverse_index=None, i2c_index=None, rates=None):
+def native_dialog(helper, undo, *, reverse_index=None, i2c_index=None, rates=None, undo_index=None):
     """Drive the actual BUS002 dialogs. Opt in with PANEL_TEST_DIALOG=1 (pexpect)."""
     import pexpect
     down = "\x1bOB"
@@ -53,7 +55,7 @@ def native_dialog(helper, undo, *, reverse_index=None, i2c_index=None, rates=Non
                        dimensions=(34,120), env=os.environ | {"TERM":"xterm","LC_ALL":"C.UTF-8"}) as tty:
         tty.expect_exact("40-контактная")
         if undo:
-            tty.send(down*6 + "\r")
+            tty.send(down*undo_index + "\r")
         elif i2c_index is not None:
             tty.send(down*2 + "\r")
             tty.expect_exact("Выберите маршрут")
@@ -434,7 +436,7 @@ def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
         prior = history()
         for group, choice, spi in (("SPI",plain,True),("undo","undo",False)):
             if os.environ.get("PANEL_TEST_DIALOG"):
-                native_dialog(helper, undo=not spi)
+                native_dialog(helper, undo=not spi, undo_index=1+len({c["group"] for c in get()["choices"]}))
             else:
                 cmd = subprocess.run([helper,"native"],env=os.environ | {"GROUP":group,"CHOICE":choice},
                                      check=True,capture_output=True,text=True)
@@ -479,6 +481,92 @@ def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
         env.write_bytes(original)
         (tmp/"live-next").symlink_to(initial_live)
         (tmp/"live-next").replace(tmp/"live")
+
+
+def check_lcd(tmp, helper, app, get, post):
+    boot = tmp / "boot"
+    env = boot / "armbianEnv.txt"
+    # Keep the three-owner SPI3 profile throughout the display tests.
+    for action in ("a733-i2c2-100000","a733-i2c3-400000","a733-spi3-on+camera+i2c2+i2c3"):
+        preview = post("preview", {"profile":action})
+        post("apply", {"profile":action,"token":preview["token"]})
+    baseline = env.read_text()
+    journal = boot / "armbianEnv.txt.a733-panel-backups"
+    previous = set(journal.glob("change.*"))
+    sequence = 0
+
+    def simulate(on):
+        nonlocal sequence
+        sequence += 1
+        image = tmp / "lcd.dtb"
+        tree, _ = io.compose(boot,env.read_text(),image)
+        assert lcd.active(tree,lcd.DSI) == on and lcd.active(tree,lcd.PANEL) == on
+        assert lcd.active(tree,io.SOC+io.ROUTES["spi3"][0])
+        assert io.saved_i2c_hz(io.environment(env.read_text())) == {"i2c2":100000,"i2c3":400000}
+        if on:
+            lcd.validate(tree)
+            payload = tree[lcd.PANEL]["panel-init-sequence"]
+            assert len(payload)==99 and all(payload[i:i+3:2]==bytes((0x29,6)) for i in range(0,99,9))
+            assert not lcd.active(tree,"/backlight0") and not lcd.active(tree,io.SOC+"pwm1@2528017")
+        else:
+            assert env.read_text()==baseline
+        live = tmp / f"lcd-live-{sequence}"
+        sysfs(image,live)
+        (tmp/"live-next").symlink_to(live)
+        (tmp/"live-next").replace(tmp/"live")
+
+    def observe(on):
+        nonlocal previous
+        now = set(journal.glob("change.*"))
+        assert len(now - previous)==1
+        previous = now
+        pending = get()
+        expected = lcd.MODEL if on else "Выключен"
+        assert pending["current"]["mipi_lcd"]==expected and pending["live"]["mipi_lcd"]!=expected
+        simulate(on)
+        assert get()["live"]["mipi_lcd"]==expected
+
+    simulate(False)
+    # A pre-existing occupant of the MCU address must block the entire save.
+    overlay = boot/"overlay-user"/"i2c12-occupant.dtbo"
+    subprocess.run(["dtc","-q","-@","-o",overlay],input=(
+        '/dts-v1/;/plugin/;&twi12 { other@45 { reg=<0x45>; compatible="test,device"; }; };'
+    ).encode(), check=True)
+    io.write_selection(baseline,env,[*io.tokens(baseline),overlay.stem])
+    occupied = env.read_bytes()
+    preview = post("preview", {"profile":"a733-lcd-on"})
+    assert preview["issues"] and not preview["token"]
+    post("apply",{"profile":"a733-lcd-on","token":"0"*64},409)
+    assert env.read_bytes()==occupied and set(journal.glob("change.*"))==previous
+    env.write_text(baseline)
+    overlay.unlink()
+
+    for on in (True,False):
+        action = "a733-lcd-on" if on else "a733-lcd-off"
+        if os.environ.get("PANEL_TEST_DIALOG"):
+            import pexpect
+            groups = list(dict.fromkeys(c["group"] for c in get()["choices"]))
+            with pexpect.spawn(str(helper),["dialog"],encoding="utf-8",timeout=30,dimensions=(34,120),
+                               env=os.environ|{"TERM":"xterm","LC_ALL":"C.UTF-8"}) as tty:
+                tty.expect_exact("40-контактная")
+                tty.send("\x1bOB"*(1+groups.index("MIPI LCD"))+"\r")
+                tty.expect_exact("Сейчас (DT)")
+                tty.send(("" if on else "\x1bOB")+"\r")
+                tty.expect_exact("Сохранить для следующей загрузки?")
+                tty.expect_exact(lcd.MODEL)
+                tty.send("\x1bOD\r")
+                tty.expect_exact("Сохранено для")
+                tty.send("\r")
+                tty.expect(pexpect.EOF)
+            assert tty.exitstatus==0
+        else:
+            subprocess.run([helper,"native"],env=os.environ|{"GROUP":"MIPI LCD","CHOICE":action},check=True,capture_output=True)
+        observe(on)
+    print("PASS BUS002 MIPI LCD: on/off, DSI1/TWI12/MCU/touch, protected address and independent SPI3 rates",flush=True)
+    if os.environ.get("PANEL_TEST_CHROMIUM"):
+        sys.path.insert(0,str(Path(__file__).resolve().parent/"spi1-radio-twin"))
+        from panel_browser import check
+        check(app,os.environ["PANEL_TEST_CHROMIUM"],tmp,board="a733",observe=observe,lcd=True)
 
 
 def run(tmp):
@@ -567,6 +655,10 @@ fi
         check_transition(tmp, helper, get, post, browser, reverse=args.reverse_only)
 
     with patch.object(client,"HELPERS",[helper]), patch.object(client,"os",SimpleNamespace(geteuid=lambda:0)):
+        if args.lcd_only:
+            check_lcd(tmp,helper,app,get,post)
+            print("DTB SHA256",hashlib.sha256(dtb.read_bytes()).hexdigest(),flush=True)
+            return
         if args.transition_only or args.reverse_only:
             handoff()
             print("DTB SHA256",hashlib.sha256(dtb.read_bytes()).hexdigest(),flush=True)
@@ -586,6 +678,9 @@ fi
         blocked = {a733_panel.SPI3_TO_VIN,"a733-spi3-on", "a733-uart6-txrx", "a733-uart6-rtscts", "a733-pwm8-on"}
         blocked.update(o["id"] for o in state["choices"] if o["id"].startswith("a733-spi2-cs") and o["id"].endswith("3"))
         for option in state["choices"]:
+            if option["id"]=="a733-lcd-on" and not (vendor/"overlay/sun60i-a733-waveshare-16239.dtbo").is_file():
+                assert "opi-zero3w-waveshare-16239" in post("preview",{"profile":option["id"]},503)["error"]
+                continue
             p = preview(option["id"])
             assert bool(p["issues"]) == (option["id"] in blocked), (option["id"],p["issues"])
             assert bool(p["token"]) != bool(p["issues"])

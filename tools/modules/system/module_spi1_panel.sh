@@ -101,6 +101,9 @@ function _panel_dialog() {
         mapfile -t choices < <(jq -r --arg g "$group" '.choices[] | select(.group==$g) | .id, .label' <<< "$state")
         (( ${#choices[@]} )) || return 1
         report='Выберите маршрут для предпросмотра'
+        if [[ $group == 'MIPI LCD' ]]; then
+            report=$(jq -r '"Сейчас (DT): " + .live.mipi_lcd + "\nПри следующей загрузке: " + .current.mipi_lcd' <<< "$state")
+        fi
         if [[ $group == SPI1 || $group == SPI ]]; then report=$(_panel_summary <<< "$state") || return 1; fi
         choice=$(dialog_menu "$group" "$report" 23 90 9 -- "${choices[@]}") || return 0
         plan=$(module_spi1_panel preview "$choice" 2>&1) || { dialog_msgbox 'Предпросмотр' "$plan" 14 78; return 1; }
@@ -115,6 +118,9 @@ function _panel_dialog() {
         report=$(jq -r 'def owners: map(.label) | join(" + ") | if .=="" then "—" else . end;
             .changes[] | "\(.pin) \(.pad)   \(.before|owners) → \(.after|owners)"' <<< "$plan") || return 1
         report="$(jq -r --arg id "$choice" '.transition // $id' <<< "$plan")"$'\n'"${report:-Назначения контактов совпадают.}"
+        if [[ $group == 'MIPI LCD' ]]; then
+            report=$(jq -r '"MIPI LCD · " + .current.mipi_lcd + " → " + .candidate.mipi_lcd' <<< "$plan")
+        fi
         if [[ $group == SPI1 || $group == SPI ]]; then report+=$'\n'"$(_panel_summary candidate <<< "$plan")"; fi
         if [[ $group == 'I²C' || ( $panel_board == h618 && $group == UART ) ]]; then
             report+=$'\n'"$(jq -r '(.candidate.i2c_clocks // .candidate.pi_clocks) | to_entries[] |

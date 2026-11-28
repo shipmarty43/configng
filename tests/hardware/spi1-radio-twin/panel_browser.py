@@ -11,7 +11,7 @@ import urllib.request
 from werkzeug.serving import make_server
 
 
-def check(app, chrome, temp, *, board="h618", observe=None, protect=None, spi1=False, reverse_spi1=False, reverse_uart=False, reverse_camera=False):
+def check(app, chrome, temp, *, board="h618", observe=None, protect=None, spi1=False, reverse_spi1=False, reverse_uart=False, reverse_camera=False, lcd=False):
     cdp_class = runpy.run_path(str(Path(__file__).resolve().parents[1] / "zero2w-browser-pixels.py"))["CDP"]
     with make_server("127.0.0.1", 0, app) as server:
         thread = Thread(target=server.serve_forever, daemon=True)
@@ -50,6 +50,22 @@ def check(app, chrome, temp, *, board="h618", observe=None, protect=None, spi1=F
             def preview(route):
                 js(f"el('profile').value={json.dumps(route)}; el('profile').dispatchEvent(new Event('change')); el('preview').click()")
                 until(lambda: js("!el('preview').disabled && !el('plan').hidden"))
+            if lcd:
+                model = "Waveshare 16239 · 800×480 · DSI1 ×1"
+                for on in (True,False):
+                    before, after = ("Выключен",model) if on else (model,"Выключен")
+                    preview("a733-lcd-on" if on else "a733-lcd-off")
+                    assert before+" → "+after in js("el('candidate').textContent")
+                    assert js("!el('apply').disabled")
+                    js("el('apply').click()")
+                    until(lambda: js("!el('refresh').disabled") and
+                          before+" · При следующей загрузке: "+after in js("el('mipi-status').textContent"))
+                    observe(on)
+                    js("el('refresh').click()")
+                    until(lambda: js("!el('refresh').disabled") and
+                          after+" · При следующей загрузке: "+after in js("el('mipi-status').textContent"))
+                print("PASS Chromium MIPI LCD: preview, save, simulated boot and disable Waveshare 16239",flush=True)
+                return
             if board == "a733":
                 assert js("el('pins').textContent.includes('SPI2 CS1') && el('pins').textContent.includes('S_PWM0-2')")
                 assert js("el('board').textContent.includes('Zero 3W')")

@@ -317,3 +317,12 @@ Checks cover the live and next-boot pin owners, actual MCLK mux, both stored
 rates while SPI3 is active and both composed `clock-frequency` values. An optional third
 path selects the extracted package prefix. Set `PANEL_TEST_DIALOG=1` and
 `PANEL_TEST_CHROMIUM` to exercise native dialog (pexpect) and Chromium.
+
+### Zero 3W MIPI LCD
+
+Extract the Waveshare 16239 companion DTBO into the private vendor overlay
+directory and run `check-a733-panel.py --lcd-only` with the same paths and
+frontend flags. The test selects and disables the LCD with the three-owner
+SPI3 profile active and verifies the DSI graph, TWI12 clients and independent
+saved I²C2/I²C3 rates. It also checks rejection of an occupied MCU address.
+[Panel profile and companion build](../../../hardware/waveshare-16239/README.md)

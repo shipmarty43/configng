@@ -4,6 +4,7 @@ from itertools import combinations
 import re
 
 import a733_io as io
+import a733_lcd as lcd
 import header_gpio
 import header_panel
 import pwm_modes as pwm
@@ -30,7 +31,7 @@ class Route:
 
     @property
     def can_take_pins(self):
-        return bool(self.values) and self.port not in RESERVES
+        return bool(self.values) and self.port not in RESERVES and self.group != "MIPI LCD"
 
     @property
     def owner_paths(self):
@@ -83,6 +84,8 @@ def catalog():
         for mode, values in (("release", ("release",)), ("default", ())):
             add("Резервы", key, mode, path, "", values,
                 name + (" · освободить" if values else " · вернуть штатное назначение"))
+    add("MIPI LCD", "lcd", "on", lcd.DSI, lcd.STOCK, ("stock",), lcd.MODEL + " · включить")
+    add("MIPI LCD", "lcd", "off", lcd.DSI, lcd.STOCK, (), "Waveshare 16239 · отключить профиль")
     return routes
 
 
@@ -90,7 +93,7 @@ ROUTES = catalog()
 
 # Only catalogued "off" actions and explicit vendor releases can yield a pin.
 RELEASES = {r.port: r for r in ROUTES.values() if
-            (r.port in RESERVES and r.values == ("release",)) or (r.port not in RESERVES and not r.values)}
+            (r.port in RESERVES and r.values == ("release",)) or (r.port not in RESERVES and not r.values and r.group != "MIPI LCD")}
 
 
 def return_label(ports):
@@ -237,10 +240,13 @@ def inventory(tree, dt=None, devices=None, *, saved_rates=None):
             clocks[bus] = dict(hz=hz, saved=False)
         elif saved_rates and port in saved_rates:
             clocks[bus] = dict(hz=saved_rates[port], saved=True)
-    return dict(profile="a733", buses=buses, pins=pins(tree), rows=rows, i2c_clocks=clocks)
+    return dict(profile="a733", buses=buses, pins=pins(tree), rows=rows, i2c_clocks=clocks,
+                mipi_lcd=lcd.status(tree))
 
 
 def route_issues(route, base, before, after):
+    if route.group == "MIPI LCD" and route.values and (lcd.clients(base) or lcd.active(base, "/dsi_panel@1")):
+        return ["Для Waveshare 16239 нужны свободные адреса TWI12 0x38 и 0x45 и отдельный маршрут DSI1."]
     if route.port in RESERVES:
         if route.values and enabled(after, route.path):
             return [f"Итоговый DTB не освободил {route.path}."]

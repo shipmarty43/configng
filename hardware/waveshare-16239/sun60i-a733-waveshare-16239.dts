@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/dts-v1/;
+/plugin/;
+
+&dlcd1 { status = "okay"; };
+&dsi1combophy { status = "okay"; };
+&dsi1 { status = "okay"; };
+
+// Keep the BSP virtual panel and redirect its output to the 800x480 panel.
+&panel_output_0 {
+	remote-endpoint = <&ws16239_in>;
+};
+
+&touchscreen { status = "disabled"; }; // Goodix belongs to the Orange Pi LCD.
+
+&twi12 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	ws16239_mcu: regulator@45 {
+		compatible = "raspberrypi,7inch-touchscreen-panel-regulator";
+		reg = <0x45>;
+		gpio-controller;
+		#gpio-cells = <2>;
+	};
+
+	touchscreen@38 {
+		compatible = "edt,edt-ft5506";
+		reg = <0x38>;
+		vcc-supply = <&ws16239_mcu>;
+		reset-gpios = <&ws16239_mcu 1 1>;
+		touchscreen-size-x = <800>;
+		touchscreen-size-y = <480>;
+		touchscreen-inverted-x;
+		touchscreen-inverted-y;
+	};
+};
+
+&{/} {
+	panel-waveshare-16239 {
+		compatible = "allwinner,panel-dsi";
+		power-num = <1>;
+		power0-supply = <&ws16239_mcu>;
+		gpio-num = <1>;
+		enable0-gpios = <&ws16239_mcu 0 0>; // Release TC358762 reset.
+		backlight = <&ws16239_mcu>;
+
+		dsi,lanes = <1>;
+		dsi,format = <0>; // RGB888
+		dsi,flags = <0x815>; // VIDEO | SYNC_PULSE | VIDEO_HSE | LPM
+
+		// BSP packet header: data type, delay (ms), payload size.
+		// TC358762 generic writes use little-endian 16-bit address + 32-bit value.
+		panel-init-sequence = [
+			29 00 06 10 02 03 00 00 00
+			29 00 06 64 01 05 00 00 00
+			29 00 06 68 01 05 00 00 00
+			29 00 06 44 01 00 00 00 00
+			29 00 06 48 01 00 00 00 00
+			29 00 06 14 01 03 00 00 00
+			29 00 06 50 04 00 00 00 00
+			29 00 06 20 04 50 01 10 00
+			29 64 06 64 04 0f 04 00 00
+			29 00 06 04 01 01 00 00 00
+			29 64 06 04 02 01 00 00 00
+		];
+
+		display-timings {
+			native-mode = <&ws16239_timing>;
+			ws16239_timing: timing0 {
+				clock-frequency = <25979400>;
+				hactive = <800>;
+				hfront-porch = <1>;
+				hsync-len = <2>;
+				hback-porch = <46>;
+				vactive = <480>;
+				vfront-porch = <7>;
+				vsync-len = <2>;
+				vback-porch = <21>;
+			};
+		};
+
+		port {
+			ws16239_in: endpoint {
+				remote-endpoint = <&panel_output_0>;
+			};
+		};
+	};
+};
