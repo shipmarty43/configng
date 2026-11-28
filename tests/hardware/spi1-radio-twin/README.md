@@ -291,7 +291,12 @@ with `dialog` and Python `pexpect` installed.
 
 The direct SPI menu operation `a733-spi3-to-camera-i2c2` validates the
 configured vendor SPI3 source, releases it, removes the camera release overlay
-and enables TWI2 at 400000 Hz. One boot-environment commit restores camera
+and enables TWI2 at its saved rate. Releasing I²C2 for SPI3 stores the
+effective `clock-frequency` from the composed source DTB in
+`opi_a733_i2c2_saved_hz` (100000 or 400000). Restoration consumes the value
+in the current boot environment; an SPI3 setup predating the field retains
+the previous 400 kHz fallback. A new explicit bus selection or A733IO reset
+supersedes the saved choice. One boot-environment commit restores camera
 MCLK0 (PE0 / physical 24) and I²C2 SCL/SDA (PE1/PE2 / physical 23/19).
 The candidate must select the actual MCLK0 default pinctrl function and leave
 the camera as the sole owner of PE0. Unknown SPI clients, foreign providers and
@@ -303,8 +308,10 @@ selected again.
 python3 tests/hardware/check-a733-panel.py --reverse-only "$A733_ALLWINNER_DTB_DIR" "$GUI_CHECKOUT"
 ```
 
-The fixture provisions SPI3 separately for each frontend with no undo journal.
-It checks the composed controller status, actual MCLK mux and TWI2
-`clock-frequency` after simulated boots in both directions. An optional third
+Each frontend selects both 100 and 400 kHz and exercises the handoff and
+explicit camera return. For each return the fixture provisions a fresh SPI3
+boot root from the current environment and installed overlays, with no journal.
+Checks cover the live and next-boot pin owners, actual MCLK mux, the stored
+rate while SPI3 is active and the composed TWI2 `clock-frequency`. An optional third
 path selects the extracted package prefix. Set `PANEL_TEST_DIALOG=1` and
 `PANEL_TEST_CHROMIUM` to exercise native dialog (pexpect) and Chromium.

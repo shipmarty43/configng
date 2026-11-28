@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-from a733_io import SPI3_PARKED, saved_spi3
+import a733_io
 import a733_panel
 import header_panel as header
 import i2c_clocks
@@ -60,7 +60,7 @@ def matching_backup(root, before, board):
     return None
 
 
-def plan_routes(target, catalog):
+def plan_routes(target, catalog, before_text):
     if target in ("state", "undo"):
         return (), ()
     if catalog is header and target == header.SPI_TO_PH:
@@ -68,7 +68,8 @@ def plan_routes(target, catalog):
     if catalog is header and target == header.UART_TO_PI:
         return (header.ROUTES["i2c0-pi"], header.ROUTES["i2c1-pi"]), (header.RELEASES["uart2"],)
     if catalog is a733_panel and target == a733_panel.SPI3_TO_VIN:
-        return (catalog.ROUTES["a733-camera-default"], catalog.ROUTES["a733-i2c2-400000"]), (catalog.RELEASES["spi3"],)
+        hz = a733_panel.return_i2c2_hz(before_text)
+        return (catalog.ROUTES["a733-camera-default"], catalog.ROUTES[f"a733-i2c2-{hz}"]), (catalog.RELEASES["spi3"],)
     route, releases = pin_handoff.selection(target, catalog)
     return (route,), releases
 
@@ -79,9 +80,9 @@ def stage(root, snapshot, work, target, board):
             ("fixup.scr", "overlay-user/user-fixup.scr", "extlinux/extlinux.conf")):
         raise ValueError("Unsupported custom boot route")
     catalog = a733_panel if board == "a733" else header
-    routes, releases = plan_routes(target, catalog)
     before = work / "before"
     shutil.copyfile(regular(snapshot), before)
+    routes, releases = plan_routes(target, catalog, before.read_text())
     shadow = work / "boot"
     shadow.mkdir()
     shutil.copyfile(root / "boot.scr", shadow / "boot.scr")
@@ -104,7 +105,7 @@ def stage(root, snapshot, work, target, board):
         if not backup:
             raise ValueError("No matching profile change to undo")
         rollback_reordered(backup_before, backup / "after", before, after,
-                           allowed=("overlays", "user_overlays", PARKED, i2c_clocks.PARKED) if board == "h618" else ("overlays", "user_overlays", SPI3_PARKED))
+                           allowed=("overlays", "user_overlays", PARKED, i2c_clocks.PARKED) if board == "h618" else ("overlays", "user_overlays", a733_io.SPI3_PARKED, a733_io.I2C2_PARKED))
         if before.read_bytes() == (backup / "after").read_bytes():
             shutil.copyfile(backup_before, after)  # Also restore exact ordering/newlines.
     names = set()
@@ -116,7 +117,7 @@ def stage(root, snapshot, work, target, board):
             names.update(saved_names(text))
             names.update(name for name, _ in i2c_clocks.parked(text).values())
         else:
-            names.update(saved_spi3(text).values())
+            names.update(a733_io.saved_spi3(text).values())
     for step in (*releases, *routes):
         if step.provider and os.path.lexists(root / "overlay-user" / (step.provider + ".dtbo")):
             names.add(step.provider)
@@ -128,10 +129,7 @@ def stage(root, snapshot, work, target, board):
     seed = before
     for release in releases:
         intermediate = work / f"release-{release.port}.env"
-        if board == "a733":
-            a733_panel.edit(release, seed, intermediate, folder)
-        else:
-            header.edit_release(release, seed, intermediate, folder)
+        catalog.edit_release(release, seed, intermediate, folder)
         seed = intermediate
     if board == "h618":
         peer_clocks(saved_names(before.read_text()), folder, parked=True)
@@ -243,7 +241,7 @@ def describe(work, target, dt, devices, locks, board):
         tree = read_tree(work / (name + ".dtb"))
         trees.append(tree)
         if board == "a733":
-            states.append(a733_panel.inventory(tree))
+            states.append(a733_panel.inventory(tree, saved_i2c2=a733_io.saved_i2c2_hz(a733_io.environment(env))))
             continue
         state = inventory(tree)
         state["pins"] = header.pins(tree)
@@ -277,7 +275,7 @@ def describe(work, target, dt, devices, locks, board):
     try:
         if board == "a733":
             a733_panel.validate_stock_pwm(trees[1], (work/"after").read_text())
-        routes, releases = plan_routes(target, catalog)
+        routes, releases = plan_routes(target, catalog, (work/"before").read_text())
         # SPI1 has its own full SPI tree/clock validator.
         mux_routes = [r for r in routes if r.group != "SPI1"]
         if mux_routes:

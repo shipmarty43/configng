@@ -100,19 +100,58 @@ def check(app, chrome, temp, *, board="h618", observe=None, protect=None, spi1=F
                     rows = js("Array.from(el('i2c-rates').querySelectorAll('tbody tr'),r=>Array.from(r.cells,c=>c.textContent))")
                     assert rows == [[bus, "—" if live_uart else hz, ("сохранено " if saved_uart else "")+hz]
                                     for bus,hz in (("I²C0","200000 Гц"),("I²C1","400000 Гц"))], rows
-                def i2c2_rate(live_spi, saved_spi):
-                    row = js("Array.from(el('i2c-rates').querySelector('tbody tr').cells,c=>c.textContent)")
-                    assert row == ["I²C2", "—" if live_spi else "400000 Гц", "—" if saved_spi else "400000 Гц"], row
-                if reverse_spi1 or reverse_uart or reverse_camera:
+                if reverse_camera:
+                    def i2c2_rate(hz, live_spi, saved_spi):
+                        row = js("Array.from(el('i2c-rates').querySelector('tbody tr').cells,c=>c.textContent)")
+                        assert row == ["I²C2", "—" if live_spi else f"{hz} Гц",
+                                       ("сохранено " if saved_spi else "")+f"{hz} Гц"], row
+                    def restore_camera(hz):
+                        assert owners(True,True) and js("el('undo').disabled")
+                        i2c2_rate(hz,True,True)
+                        preview("a733-spi3-to-camera-i2c2")
+                        assert js("!el('apply').disabled && el('issues').textContent.includes('вернуть камеру')")
+                        assert f"I²C2 · {hz} Гц" in js("el('candidate').textContent")
+                        diff = js("el('changes').textContent")
+                        assert all(n in diff for pair in routes.values() for n in pair)
+                        js("el('apply').click()")
+                        until(lambda: js("!el('refresh').disabled") and owners(True,False))
+                        i2c2_rate(hz,True,False)
+                        observe(False)
+                        js("el('refresh').click()")
+                        until(lambda: js("!el('refresh').disabled") and owners(False,False))
+                        i2c2_rate(hz,False,False)
+
+                    restore_camera(100000)
+                    for hz in (400000,100000):
+                        preview(f"a733-i2c2-{hz}")
+                        assert js("!el('apply').disabled")
+                        js("el('apply').click()")
+                        until(lambda: js("!el('refresh').disabled") and
+                              f"{hz} Гц" == js("el('i2c-rates').querySelector('tbody tr').cells[2].textContent"))
+                        observe(False,hz)
+                        js("el('refresh').click()")
+                        until(lambda: js("!el('refresh').disabled"))
+                        i2c2_rate(hz,False,False)
+                        preview_conflict()
+                        js("el('issues').querySelector('button').click()")
+                        until(lambda: js("!el('apply').disabled"))
+                        assert all(p in js("el('issues').textContent") for p in parts)
+                        assert f"I²C2 · сохранено {hz} Гц" in js("el('candidate').textContent")
+                        js("el('apply').click()")
+                        until(lambda: js("!el('refresh').disabled") and owners(False,True))
+                        i2c2_rate(hz,False,True)
+                        observe(True)
+                        js("el('refresh').click()")
+                        until(lambda: js("!el('refresh').disabled") and owners(True,True))
+                        restore_camera(hz)
+                    print("PASS Chromium: selected 400 and 100 kHz; each SPI3 handoff and direct camera return verified in preview, next-boot and live DT without undo",flush=True)
+                    return
+                if reverse_spi1 or reverse_uart:
                     assert owners(True,True) and js("el('undo').disabled")
                     if spi1:
                         rates("current",True)
                         preview("shared-to-i2c34-ph")
                         rates("candidate",False)
-                    elif reverse_camera:
-                        i2c2_rate(True,True)
-                        preview("a733-spi3-to-camera-i2c2")
-                        assert js("el('issues').textContent.includes('вернуть камеру') && el('candidate').textContent.includes('I²C2 · 400000 Гц')")
                     else:
                         pi_rates(True,True)
                         preview("uart2-rtscts-to-i2c01-pi")
@@ -124,13 +163,11 @@ def check(app, chrome, temp, *, board="h618", observe=None, protect=None, spi1=F
                     js("el('apply').click()")
                     until(lambda: js("!el('refresh').disabled") and owners(True,False))
                     if spi1: rates("current",False)
-                    elif reverse_camera: i2c2_rate(True,False)
                     else: pi_rates(True,False)
                     observe(False)
                     js("el('refresh').click()")
                     until(lambda: js("!el('refresh').disabled") and owners(False,False))
                     if reverse_uart: pi_rates(False,False)
-                    if reverse_camera: i2c2_rate(False,False)
                     preview_conflict()
                 assert owners(False,False)
                 if spi1: rates("current",False)
@@ -149,10 +186,6 @@ def check(app, chrome, temp, *, board="h618", observe=None, protect=None, spi1=F
                 js("el('refresh').click()")
                 until(lambda: js("!el('undo').disabled") and owners(True,True))
                 if spi1: rates("live",True)
-                if reverse_camera:
-                    i2c2_rate(True,True)
-                    print("PASS Chromium: direct SPI3 → VIN + I²C2, PE0 to VIN and 400000 Hz in preview/current/live; explicit SPI3 return, no undo",flush=True)
-                    return
                 if reverse_uart:
                     pi_rates(True,True)
                     print("PASS Chromium: UART2 → I2C0/I2C1 and explicit return; independent 200000/400000 Hz verified in preview, next-boot and live panels without undo",flush=True)

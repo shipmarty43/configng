@@ -356,8 +356,8 @@ def main():
         if args.spi1_profile:
             allowed.append("opi_spi1_saved_clocks")
         if args.a733_io:
-            from a733_io import SPI3_PARKED
-            allowed.append(SPI3_PARKED)
+            from a733_io import I2C2_PARKED, SPI3_PARKED
+            allowed.extend((I2C2_PARKED, SPI3_PARKED))
         rollback_reordered(args.before, args.after, args.current, args.output, allowed)
         return
     if args.op == "prepare":

@@ -68,7 +68,7 @@ function _panel_summary() {
     if [[ $panel_board == a733 ]]; then
         jq -r --arg view "${1:-state}" 'def rows: (.buses | join(", ") | if .=="" then "Контроллеры SPI выключены" else . end),
             (.rows[] | "\(.bus) CS\(.cs) · вывод \(.pin) · \(.device) · режим \(.mode) · предел DT \(.ceiling_hz // "—") Гц \(.endpoint // "")"),
-            (.i2c_clocks | to_entries[] | "I²C\(.key[-1:]) · \(.value.hz) Гц");
+            (.i2c_clocks | to_entries[] | "I²C\(.key[-1:]) · \(if .value.saved then "сохранено " else "" end)\(.value.hz) Гц");
             if $view=="candidate" then "После применения", (.candidate|rows)
             else "Сейчас", (.live|rows), "При следующей загрузке", (.current|rows) end'
         return
@@ -116,8 +116,8 @@ function _panel_dialog() {
             .changes[] | "\(.pin) \(.pad)   \(.before|owners) → \(.after|owners)"' <<< "$plan") || return 1
         report="$(jq -r --arg id "$choice" '.transition // $id' <<< "$plan")"$'\n'"${report:-Назначения контактов совпадают.}"
         if [[ $group == SPI1 || $group == SPI ]]; then report+=$'\n'"$(_panel_summary candidate <<< "$plan")"; fi
-        if [[ $panel_board == h618 && ( $group == UART || $group == 'I²C' ) ]]; then
-            report+=$'\n'"$(jq -r '.candidate.pi_clocks | to_entries[] |
+        if [[ $group == 'I²C' || ( $panel_board == h618 && $group == UART ) ]]; then
+            report+=$'\n'"$(jq -r '(.candidate.i2c_clocks // .candidate.pi_clocks) | to_entries[] |
                 "I²C\(.key[-1:]) · \(if .value.saved then "сохранено " else "" end)\(.value.hz) Гц"' <<< "$plan")"
         fi
         if jq -e '.warnings | length > 0' <<< "$plan" >/dev/null; then report+=$'\n'"$(jq -r '.warnings[]' <<< "$plan")"; fi

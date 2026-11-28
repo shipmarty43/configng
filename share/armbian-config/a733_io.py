@@ -46,6 +46,8 @@ def spi_parameters(values):
 
 SPI2_CS = {0: ("PB0", 11), 1: ("PB4", 7), 2: ("PB5", 12), 3: ("PB6", 35)}
 SPI3_KEYS = {"spi3-cs0", "spi3-cs1"}
+I2C2_PARKED = "opi_a733_i2c2_saved_hz"
+TWI_RATES = ("100000", "400000")
 SPI3_PARKED = "opi_a733_spi3_saved_clocks"
 SPI2_KEYS = {f"spi2-cs{cs}" for cs in SPI2_CS}
 UART_FLOW = {"uart2": ("PB2 PB3", "5/3"), "uart6": ("PE2 PE3", "19/21")}
@@ -101,7 +103,7 @@ def selection(key, values):
         raise ValueError("Unknown A733 header port")
     props = 'status = "okay";'
     if key.startswith("i2c"):
-        if values not in (["100000"], ["400000"]):
+        if len(values) != 1 or values[0] not in TWI_RATES:
             raise ValueError("Supported A733 TWI bus rates: 100000 or 400000 Hz")
         props += f" clock-frequency = <{values[0]}>;"
     elif key == "spi2":
@@ -196,6 +198,15 @@ def environment(text):
     return config
 
 
+def saved_i2c2_hz(env):
+    value = env.get(I2C2_PARKED)
+    if value is None:
+        return None
+    if value not in TWI_RATES:
+        raise ValueError("Недопустимая сохранённая частота I²C2. Допустимы 100000 и 400000 Гц.")
+    return int(value)
+
+
 def compose(root, text, output, *, check_clocks=True):
     env = environment(text)
     dt = root / "dtb" / BASE
@@ -249,6 +260,8 @@ def compose(root, text, output, *, check_clocks=True):
         Path(output).write_bytes(dt.read_bytes())
         nodes = base
     board(nodes)
+    if saved_i2c2_hz(env) is not None and enabled(nodes, SOC + ROUTES["i2c2"][0]):
+        raise ValueError("I²C2 has both an active route and a saved frequency")
     return nodes, selected
 
 
@@ -428,6 +441,8 @@ def main():
         if key not in {"camera", "pinctrl-test", *SPI2_KEYS, "spi3-cs0", "spi3-cs1", *ROUTES} or key == "spi3":
             raise ValueError("Unknown configurable route")
         names = [n for n in tokens(before) if not n.startswith(PREFIX + key + "--")]
+        if key == "i2c2":
+            before = replace_env_names(before, I2C2_PARKED, [])
         if key in SPI3_KEYS:
             parked = saved_spi3(before)
             parked.pop(key, None)
