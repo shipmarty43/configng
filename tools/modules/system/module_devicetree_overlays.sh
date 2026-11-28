@@ -682,6 +682,7 @@ function _zero2w_overlay_change() (
 		elif [[ $profile == uart || $profile == pwm || $profile == a733-io || $profile == header-gpio || $profile == pwm-modes || $profile == sx1262 ]]; then
 			local -a undo_args=()
 			[[ $profile != sx1262 ]] || undo_args+=(--spi1-profile)
+			[[ $profile != a733-io ]] || undo_args+=(--a733-io)
 			python3 "${script_dir:-/usr/bin}/../share/armbian-config/uart_routes.py" rollback-reordered "$saved/before" "$saved/after" "$work/before" "$work/after" "${undo_args[@]}" || return 1
 		else
 			echo 'Boot configuration has changed since this backup.' >&2

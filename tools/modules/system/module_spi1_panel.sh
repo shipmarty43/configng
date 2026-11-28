@@ -30,6 +30,9 @@ function _panel_plan() (
     # A reverse transition also consumes the original shared endpoints and clock
     # overlays. Verify them before they disappear from the candidate tree.
     if ! (
+        if [[ $target == a733-spi3-to-camera-i2c2 ]]; then
+            _a733_io_cli "$panel_work/before" verify >/dev/null || exit 1
+        fi
         if [[ $target == uart2-rtscts-to-i2c01-pi ]]; then
             _uart_overlay_validate "$panel_work/before" || exit 1
         fi
@@ -63,10 +66,11 @@ function _panel_commit() {
 
 function _panel_summary() {
     if [[ $panel_board == a733 ]]; then
-        jq -r 'def rows: (.buses | join(", ") | if .=="" then "Контроллеры SPI выключены" else . end),
-            (.rows[] | "\(.bus) CS\(.cs) · вывод \(.pin) · \(.device) · режим \(.mode) · предел DT \(.ceiling_hz // "—") Гц \(.endpoint // "")");
-            "Сейчас", (.live|rows), "При следующей загрузке", (.current|rows),
-            (if .changed then "После применения", (.candidate|rows) else empty end)'
+        jq -r --arg view "${1:-state}" 'def rows: (.buses | join(", ") | if .=="" then "Контроллеры SPI выключены" else . end),
+            (.rows[] | "\(.bus) CS\(.cs) · вывод \(.pin) · \(.device) · режим \(.mode) · предел DT \(.ceiling_hz // "—") Гц \(.endpoint // "")"),
+            (.i2c_clocks | to_entries[] | "I²C\(.key[-1:]) · \(.value.hz) Гц");
+            if $view=="candidate" then "После применения", (.candidate|rows)
+            else "Сейчас", (.live|rows), "При следующей загрузке", (.current|rows) end'
         return
     fi
     jq -r --arg view "${1:-state}" 'def rows: .profile, (.rows[] | " CS\(.cs)  \(.device)  pin \(.pin // "?")/\(.pad // "?")  \(.requested_hz) Гц (макс. \(.ceiling_hz)) \(.endpoint // "") \(.lock // "")"), ((.parked // {}) | to_entries[] | " CS\(.key) сохранено \(.value) Гц"); if $view=="candidate" then "После применения", (.candidate|rows)

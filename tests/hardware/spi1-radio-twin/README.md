@@ -286,3 +286,25 @@ The test simulates reboots from composed DTBs, checks the owners of pins 19,
 for byte. Set `PANEL_TEST_CHROMIUM` to a Chromium executable to exercise the
 Web buttons. Set `PANEL_TEST_DIALOG=1` to exercise the native dialog in a PTY
 with `dialog` and Python `pexpect` installed.
+
+### SPI3 to VIN and I²C2 on Zero 3W
+
+The direct SPI menu operation `a733-spi3-to-camera-i2c2` validates the
+configured vendor SPI3 source, releases it, removes the camera release overlay
+and enables TWI2 at 400000 Hz. One boot-environment commit restores camera
+MCLK0 (PE0 / physical 24) and I²C2 SCL/SDA (PE1/PE2 / physical 23/19).
+The candidate must select the actual MCLK0 default pinctrl function and leave
+the camera as the sole owner of PE0. Unknown SPI clients, foreign providers and
+conflicting pin assignments block the change. Per-CS A733IO clock/mode
+overrides are saved while SPI3 is disabled and reused when the SPI route is
+selected again.
+
+```sh
+python3 tests/hardware/check-a733-panel.py --reverse-only "$A733_ALLWINNER_DTB_DIR" "$GUI_CHECKOUT"
+```
+
+The fixture provisions SPI3 separately for each frontend with no undo journal.
+It checks the composed controller status, actual MCLK mux and TWI2
+`clock-frequency` after simulated boots in both directions. An optional third
+path selects the extracted package prefix. Set `PANEL_TEST_DIALOG=1` and
+`PANEL_TEST_CHROMIUM` to exercise native dialog (pexpect) and Chromium.

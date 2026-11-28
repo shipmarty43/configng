@@ -7,12 +7,14 @@ import a733_io as io
 import header_gpio
 import header_panel
 import pwm_modes as pwm
-from dt_clock_overlay import install_blob, tokens, write_selection
+from dt_clock_overlay import install_blob, replace_env_names, tokens, write_selection
 from uart_routes import cells, enabled, strings
 
 PADS = header_gpio.PADS["a733"]
 DEBUG = io.SOC + "uart@2500000"
 RESERVES = {"camera": io.CAMERA, "pinctrl-test": io.PIN_TEST}
+SPI3_TO_VIN = "a733-spi3-to-camera-i2c2"
+SPI3_TO_VIN_LABEL = "Отключить SPI3, вернуть камеру и включить I²C2 на 400 кГц"
 SPI3_CS = {0: ("PE0", 24), 1: ("PE4", 26)}
 SPI_SIGNALS = {"spi2": ("CS0", "CLK", "MOSI", "MISO"),
                "spi3": ("CLK", "MOSI", "MISO", "CS1", "CS0")}
@@ -93,7 +95,9 @@ RELEASES = {r.port: r for r in ROUTES.values() if
 
 
 def choices():
-    return [dict(id=key, group=route.group, label=route.label) for key, route in ROUTES.items()]
+    result = [dict(id=key, group=route.group, label=route.label) for key, route in ROUTES.items()]
+    result.append(dict(id=SPI3_TO_VIN, group="SPI", label=SPI3_TO_VIN_LABEL))
+    return result
 
 
 def edit(route, before, after, folder, *, strip=False):
@@ -110,6 +114,18 @@ def edit(route, before, after, folder, *, strip=False):
     key = io.PREFIX + route.port + "--"
     old = tokens(text)
     names = [n for n in old if not n.startswith(key)]
+    if route.port == "spi3":
+        # Managed per-CS overlays also enable the controller. Remove them in
+        # the ownership baseline and park them atomically when disabling SPI3.
+        active = io.spi3_settings(old)
+        parked = io.saved_spi3(text)
+        if strip or not route.values:
+            names = [n for n in names if n not in active.values()]
+            parked.update(active)
+        else:
+            names.extend(parked.values())
+            parked.clear()
+        text = replace_env_names(text, io.SPI3_PARKED, list(parked.values()))
     if strip and route.port == "spi2":
         # Per-client caps must not enable SPI2. Ignore them only in the private
         # ownership baseline; the actual candidate keeps them for validation.
@@ -178,7 +194,12 @@ def inventory(tree, dt=None, devices=None):
                 row["endpoint"] = endpoints[0] if len(endpoints) == 1 else None
             rows.append(row)
     rows.sort(key=lambda row: (row["bus"], row["cs"]))
-    return dict(profile="a733", buses=buses, pins=pins(tree), rows=rows)
+    i2c2 = io.SOC + io.ROUTES["i2c2"][0]
+    clocks = {}
+    if enabled(tree, i2c2):
+        hz, = cells(tree[i2c2]["clock-frequency"])
+        clocks["twi2"] = dict(hz=hz, saved=False)
+    return dict(profile="a733", buses=buses, pins=pins(tree), rows=rows, i2c_clocks=clocks)
 
 
 def route_issues(route, base, before, after):
@@ -195,7 +216,9 @@ def route_issues(route, base, before, after):
     if route.group in ("I²C", "SPI") and not route.values and enabled(before, route.path):
         clients = header_panel.clients(before, route.path)
         if route.port == "spi3":
-            clients = [c for c in clients if strings(before[c].get("compatible", b"")) != ["rohm,dh2228fv"]]
+            clients = [c for c in clients if not any(
+                c == f"{route.path}/spidev@{cs}" and cells(before[c]["reg"]) == [cs] and
+                strings(before[c].get("compatible", b"")) == ["rohm,dh2228fv"] for cs in SPI3_CS)]
         if clients:
             return ["Маршрут обслуживает " + ", ".join(clients)]
     if route.group == "PWM" and (route.values or enabled(before, route.path)):
@@ -204,6 +227,30 @@ def route_issues(route, base, before, after):
         if users:
             return ["Канал PWM обслуживает " + ", ".join(sorted(users))]
     return []
+
+
+def spi3_to_vin_issues(before, after, text, changed):
+    spi = ROUTES["a733-spi3-off"]
+    issues = route_issues(spi, after, before, after)
+    stock = io.environment(text).get("overlays", "").split()
+    known = spi.stock in stock or "sun60i-a733-" + spi.stock in stock or bool(io.spi3_settings(tokens(text)))
+    if changed and not (known and enabled(before, spi.path)):
+        issues.append("Для перехода требуется выбранный маршрут SPI3.")
+    twi = ROUTES["a733-i2c2-400000"].path
+    if not enabled(after, twi) or cells(after[twi].get("clock-frequency", b"")) != [400000]:
+        issues.append("Итоговый DTB не подтверждает I²C2 на 400 кГц.")
+    # VIN also declares sleep and auxiliary clocks. Check the actual MCLK0
+    # default mux as well as exclusive ownership of the physical header pad.
+    vin = after[io.CAMERA]
+    states = strings(vin.get("pinctrl-names", b""))
+    ref = vin.get(f"pinctrl-{states.index('mclk0-default')}") if "mclk0-default" in states else None
+    mux = any(p.rpartition("/")[0] == io.PIO and ref and data.get("phandle") == ref
+              and strings(data.get("pins", b"")) == ["PE0"] and strings(data.get("function", b"")) == ["mcsi0"]
+              for p, data in after.items())
+    if (not enabled(after, io.CAMERA) or "allwinner,sunxi-vin-media" not in strings(vin.get("compatible", b"")) or not mux
+            or header_gpio.claims("a733", after).get("PE0") != {io.CAMERA}):
+        issues.append("Камера VIN не получила MCLK0 на выводе 24 (PE0).")
+    return issues
 
 
 def validate_stock_pwm(tree, env):

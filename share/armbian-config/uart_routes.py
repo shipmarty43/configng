@@ -340,6 +340,7 @@ def main():
     for name in ("before", "after", "current", "output"):
         undo.add_argument(name, type=Path)
     undo.add_argument("--spi1-profile", action="store_true")
+    undo.add_argument("--a733-io", action="store_true")
     inactive = cmds.add_parser("inactive")
     inactive.add_argument("dtb", type=Path)
     inactive.add_argument("port", choices=ROUTES)
@@ -354,6 +355,9 @@ def main():
         allowed = ["overlays", "user_overlays"]
         if args.spi1_profile:
             allowed.append("opi_spi1_saved_clocks")
+        if args.a733_io:
+            from a733_io import SPI3_PARKED
+            allowed.append(SPI3_PARKED)
         rollback_reordered(args.before, args.after, args.current, args.output, allowed)
         return
     if args.op == "prepare":

@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 
+from a733_io import SPI3_PARKED, saved_spi3
 import a733_panel
 import header_panel as header
 import i2c_clocks
@@ -66,6 +67,8 @@ def plan_routes(target, catalog):
         return (header.ROUTES["i2c3-ph"], header.ROUTES["i2c4-ph"]), (header.ROUTES["off"],)
     if catalog is header and target == header.UART_TO_PI:
         return (header.ROUTES["i2c0-pi"], header.ROUTES["i2c1-pi"]), (header.RELEASES["uart2"],)
+    if catalog is a733_panel and target == a733_panel.SPI3_TO_VIN:
+        return (catalog.ROUTES["a733-camera-default"], catalog.ROUTES["a733-i2c2-400000"]), (catalog.RELEASES["spi3"],)
     route, releases = pin_handoff.selection(target, catalog)
     return (route,), releases
 
@@ -87,7 +90,7 @@ def stage(root, snapshot, work, target, board):
     folder = shadow / "overlay-user"
     folder.mkdir()
     try:
-        backup = None if target in (header.SPI_TO_PH, header.UART_TO_PI) else matching_backup(root, before, board)
+        backup = None if target in (header.SPI_TO_PH, header.UART_TO_PI, a733_panel.SPI3_TO_VIN) else matching_backup(root, before, board)
     except PermissionError:
         if target == "undo":
             raise
@@ -101,7 +104,7 @@ def stage(root, snapshot, work, target, board):
         if not backup:
             raise ValueError("No matching profile change to undo")
         rollback_reordered(backup_before, backup / "after", before, after,
-                           allowed=("overlays", "user_overlays", PARKED, i2c_clocks.PARKED) if board == "h618" else ("overlays", "user_overlays"))
+                           allowed=("overlays", "user_overlays", PARKED, i2c_clocks.PARKED) if board == "h618" else ("overlays", "user_overlays", SPI3_PARKED))
         if before.read_bytes() == (backup / "after").read_bytes():
             shutil.copyfile(backup_before, after)  # Also restore exact ordering/newlines.
     names = set()
@@ -112,6 +115,8 @@ def stage(root, snapshot, work, target, board):
         if board == "h618":
             names.update(saved_names(text))
             names.update(name for name, _ in i2c_clocks.parked(text).values())
+        else:
+            names.update(saved_spi3(text).values())
     for step in (*releases, *routes):
         if step.provider and os.path.lexists(root / "overlay-user" / (step.provider + ".dtbo")):
             names.add(step.provider)
@@ -288,6 +293,9 @@ def describe(work, target, dt, devices, locks, board):
         elif target == header.UART_TO_PI:
             transition = header.UART_TO_PI_LABEL
             issues.extend(header.uart_to_pi_issues(*trees, (work/"before").read_text(), changed))
+        elif target == a733_panel.SPI3_TO_VIN:
+            transition = a733_panel.SPI3_TO_VIN_LABEL
+            issues.extend(a733_panel.spi3_to_vin_issues(*trees, (work/"before").read_text(), changed))
         elif releases:
             route, = routes
             transition = pin_handoff.transition_label(route, releases)

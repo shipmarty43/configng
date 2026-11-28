@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -17,7 +18,9 @@ cli = argparse.ArgumentParser(description=__doc__)
 cli.add_argument("vendor", type=Path)
 cli.add_argument("gui", type=Path)
 cli.add_argument("prefix", type=Path, nargs="?")
-cli.add_argument("--transition-only", action="store_true")
+group = cli.add_mutually_exclusive_group()
+group.add_argument("--transition-only", action="store_true")
+group.add_argument("--reverse-only", action="store_true")
 args = cli.parse_args()
 vendor, gui = args.vendor.resolve(), args.gui.resolve()
 prefix = args.prefix.resolve() if args.prefix else repo
@@ -39,7 +42,7 @@ def sysfs(dt, dest):
             (path/key).write_bytes(val)
 
 
-def native_dialog(helper, undo):
+def native_dialog(helper, undo, *, reverse_index=None):
     """Drive the actual BUS002 dialogs. Opt in with PANEL_TEST_DIALOG=1 (pexpect)."""
     import pexpect
     down = "\x1bOB"
@@ -52,12 +55,17 @@ def native_dialog(helper, undo):
         else:
             tty.send(down + "\r")
             tty.expect_exact("CS0 (11)")
-            tty.send(down*9 + "\r")
-            tty.expect_exact("Предпросмотр перехода?")
-            tty.expect_exact("камеру VIN и I²C2")
-            tty.send(confirm)
+            tty.send(down*(9 if reverse_index is None else reverse_index) + "\r")
+            if reverse_index is None:
+                tty.expect_exact("Предпросмотр перехода?")
+                tty.expect_exact("камеру VIN и I²C2")
+                tty.send(confirm)
             tty.expect_exact("Сохранить для следующей загрузки?")
-            tty.expect_exact("камеру VIN и I²C2")
+            if reverse_index is None:
+                tty.expect_exact("камеру VIN и I²C2")
+            else:
+                tty.expect_exact("вернуть камеру")
+                tty.expect_exact("400000 Гц")
             tty.send(confirm)
         tty.expect_exact("Сохранено для")
         tty.send("\r")
@@ -65,13 +73,13 @@ def native_dialog(helper, undo):
     assert tty.exitstatus == 0
 
 
-def check_transition(tmp, helper, get, post, browser=None):
+def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
     boot = tmp / "boot"
     env = boot / "armbianEnv.txt"
     original = env.read_bytes()
     # Keep a real unrelated route, comments and ordering across both UI paths.
     env.write_bytes(original + b"# keep this assignment in place\noverlays=i2c0\n")
-    enable_i2c = "a733-i2c2-400000"
+    enable_i2c = "a733-i2c2-100000" if reverse else "a733-i2c2-400000"
     p = post("preview", {"profile":enable_i2c}, viewer=True)
     post("apply", {"profile":enable_i2c,"token":p["token"]})
     baseline = env.read_bytes()
@@ -95,17 +103,25 @@ def check_transition(tmp, helper, get, post, browser=None):
         assert io.enabled(tree, i2c_path) == (not spi)
         assert io.enabled(tree, spi_path) == spi
         if not spi:
+            vin=tree[io.CAMERA]
+            index=io.strings(vin["pinctrl-names"]).index("mclk0-default")
+            group,=(g for path,g in tree.items() if path.rpartition("/")[0]==io.PIO and
+                    g.get("phandle")==vin[f"pinctrl-{index}"])
+            assert io.strings(group["pins"])==["PE0"] and io.strings(group["function"])==["mcsi0"]
             assert io.cells(tree[i2c_path]["clock-frequency"]) == [400000]
         assert io.enabled(tree, io.SOC + io.ROUTES["i2c0"][0])
         live = tmp / f"handoff-boot-{boot_number}"
         sysfs(image, live)
         (tmp / "live-next").symlink_to(live)
         (tmp / "live-next").replace(tmp / "live")
-        model = get()["live"]
-        pins = {row["pin"]:row["owners"] for row in model["pins"]}
-        for pin, (source, old, new) in routes.items():
-            assert pins[pin] == [{"path":spi_path if spi else source, "label":new if spi else old}]
-        assert [(r["cs"],r["pin"]) for r in model["rows"]] == ([(0,24),(1,26)] if spi else [])
+        state = get()
+        for section in ("current","live"):
+            model = state[section]
+            pins = {r["pin"]:r["owners"] for r in model["pins"]}
+            for pin, (source, old, new) in routes.items():
+                assert pins[pin] == [{"path":spi_path if spi else source, "label":new if spi else old}]
+            assert [(r["cs"],r["pin"]) for r in model["rows"]] == ([(0,24),(1,26)] if spi else [])
+            assert model["i2c_clocks"] == ({} if spi else {"twi2":{"hz":400000,"saved":False}})
 
     def preview(target):
         return post("preview", {"profile":target}, viewer=True)
@@ -126,11 +142,17 @@ def check_transition(tmp, helper, get, post, browser=None):
             if "Zero 3W" in title:
                 return items.index("Откатить последнее изменение" if action == "undo" else "SPI")
             if title.startswith("SPI ·"):
+                if action == "reverse" or (reverse and action == "cancel"):
+                    return items.index(a733_panel.SPI3_TO_VIN_LABEL)
                 return next(i for i, item in enumerate(items) if item.startswith("SPI3 · CS0"))
             if "Конфликт" in title:
                 assert all(f"Вывод {pin} (" in title for pin in routes)
                 return next(i for i, item in enumerate(items) if all(n in item for n in ("камеру VIN","I²C2","SPI3")))
-            assert all(n in title for n in ("камеру VIN","I²C2","SPI3 CS0","SPI3 MOSI","SPI3 CLK"))
+            if action == "reverse" or (reverse and action == "cancel"):
+                assert a733_panel.SPI3_TO_VIN_LABEL in title and "I²C2 · 400000 Гц" in title, title
+                assert all(old in title and new in title for _,old,new in routes.values())
+            else:
+                assert all(n in title for n in ("камеру VIN","I²C2","SPI3 CS0","SPI3 MOSI","SPI3 CLK"))
             return items.index("Назад" if action == "cancel" else "Сохранить для следующей загрузки")
         with patch.object(module,"show_menu",side_effect=select), patch.object(module,"show_message"), \
              patch.object(module,"show_error",side_effect=AssertionError):
@@ -140,6 +162,117 @@ def check_transition(tmp, helper, get, post, browser=None):
         return {str(p.relative_to(boot)): (p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None)
                 for p in boot.rglob("*") if not p.is_symlink()}
 
+    if reverse:
+        # Seed via the normal forward transition, then provision each frontend
+        # from the selected files alone. No frontend receives the seed journal.
+        post("apply", {"profile":combined, "token":preview(combined)["token"]})
+        seed = tmp/"seed-spi3"
+        boot.rename(seed)
+        key = a733_panel.SPI3_TO_VIN
+
+        def fresh(frontend):
+            boot.mkdir()
+            (boot/"dtb").symlink_to((seed/"dtb").resolve())
+            for name in ("armbianEnv.txt","boot.scr"):
+                shutil.copy2(seed/name, boot/name)
+            shutil.copytree(seed/"overlay-user", boot/"overlay-user")
+            if frontend=="urwid":
+                # A733IO endpoint overrides can themselves enable SPI3.
+                text=env.read_text().replace(" spi3-cs0-cs1-spidev","")
+                names=io.tokens(text)
+                for cs, hz, mode in ((0,2000000,1),(1,4000000,2)):
+                    key=f"spi3-cs{cs}"
+                    values=[str(hz),str(mode)]
+                    n=io.PREFIX+key+"--"+"-".join(values)
+                    io.install_blob(boot/"overlay-user",n,io.overlay(key,values))
+                    names.append(n)
+                io.write_selection(text,env,names)
+            reboot(True)
+            assert not get()["undo"] and not list(boot.glob("*-backups"))
+
+        def native(to_camera):
+            choice = key if to_camera else plain
+            if os.environ.get("PANEL_TEST_DIALOG"):
+                ids = [o["id"] for o in get()["choices"] if o["group"]=="SPI"]
+                native_dialog(helper,False,reverse_index=ids.index(key) if to_camera else None)
+            else:
+                res = subprocess.run([helper,"native"],env=os.environ|{"GROUP":"SPI","CHOICE":choice},
+                                     check=True,capture_output=True,text=True)
+                assert "Сохранено" in res.stdout
+
+        fronts = ["urwid","native"] + (["Chromium"] if browser else [])
+        for frontend in fronts:
+            if boot.exists():
+                boot.rename(tmp/f"previous-{frontend}")
+            fresh(frontend)
+            start = env.read_bytes()
+            initial_rows = get()["current"]["rows"]
+            untouched = contents()
+            plan = preview(key)
+            assert contents()==untouched and plan["transition"]==a733_panel.SPI3_TO_VIN_LABEL
+            assert plan["token"] and not plan["issues"]
+            assert plan["candidate"]["i2c_clocks"]["twi2"]["hz"]==400000
+            delta = {r["pin"]:r for r in plan["changes"]}
+            for pin,(source,old,new) in routes.items():
+                assert delta[pin]["before"] == [dict(path=spi_path,label=new)]
+                assert delta[pin]["after"] == [dict(path=source,label=old)]
+            if frontend=="urwid":
+                tui("cancel")
+                assert contents()==untouched
+                post("apply", {"profile":key,"token":plan["token"]},403,viewer=True)
+                env.write_bytes(start+b"verbosity=7\n")
+                post("apply", {"profile":key,"token":plan["token"]},409)
+                assert env.read_bytes()==start+b"verbosity=7\n" and not history()
+                env.write_bytes(start)
+                env.write_text(original.decode()+"overlays=i2c0\n")
+                assert not preview(key)["token"]
+                post("apply", {"profile":key,"token":plan["token"]},409)
+                assert not history()
+                env.write_bytes(start)
+                # The after-tree must have the actual MCLK0 group, even if
+                # the VIN sleep group would still claim PE0 in the pin map.
+                for dts in ('&csi_mclk0_pins_a { function="gpio_in"; };',
+                            '&csi_mclk0_pins_a { pins="PE5"; };',
+                            '&{/soc@3000000/spi@2543000/spidev@0} { compatible="test,custom-device"; };',
+                            '&spi3 { sensor@2 { reg=<2>; compatible="test,sensor"; spi-max-frequency=<1000000>; }; };'):
+                    extra=boot/"overlay-user"/"reverse-test.dtbo"
+                    subprocess.run(["dtc","-q","-@","-o",extra],input=('/dts-v1/;/plugin/;'+dts).encode(),check=True)
+                    io.write_selection(start.decode(),env,[*io.tokens(start.decode()),extra.stem])
+                    obstructed = env.read_bytes()
+                    assert not preview(key)["token"]
+                    post("apply", {"profile":key,"token":plan["token"]},409)
+                    assert env.read_bytes()==obstructed and not history()
+                    env.write_bytes(start)
+                    extra.unlink()
+            previous = start
+            entries = set()
+            def observe(spi):
+                nonlocal previous, entries
+                now = history()
+                entry, = now-entries
+                assert (entry/"before").read_bytes()==previous and (entry/"after").read_bytes()==env.read_bytes()!=previous
+                entries, previous = now, env.read_bytes()
+                reboot(spi)
+                if spi:
+                    assert get()["current"]["rows"]==initial_rows
+                else:
+                    assert io.saved_spi3(env.read_text())==io.spi3_settings(io.tokens(start.decode()))
+                    repeat = preview(key)
+                    assert not repeat["changed"] and not repeat["issues"]
+                    post("apply", {"profile":key,"token":repeat["token"]})
+                    assert history()==entries and env.read_bytes()==previous
+            if frontend=="Chromium":
+                browser(observe)
+            else:
+                for to_camera in (True,False):
+                    if frontend=="native":
+                        native(to_camera)
+                    else:
+                        tui("reverse" if to_camera else "save")
+                    observe(not to_camera)
+            assert len(entries)==2
+            print(f"PASS {frontend}: fresh SPI3 boot, one save restores VIN MCLK0 on pin 24 and I²C2 at 400000 Hz; explicit forward save selects SPI3 again without undo",flush=True)
+        return
     try:
         reboot(False)
         prior = history()
@@ -332,11 +465,11 @@ fi
             sys.path.insert(0,str(Path(__file__).resolve().parent/"spi1-radio-twin"))
             from panel_browser import check
             def browser(observe):
-                check(app,os.environ["PANEL_TEST_CHROMIUM"],tmp,board="a733", observe=observe)
-        check_transition(tmp, helper, get, post, browser)
+                check(app,os.environ["PANEL_TEST_CHROMIUM"],tmp,board="a733", observe=observe,reverse_camera=args.reverse_only)
+        check_transition(tmp, helper, get, post, browser, reverse=args.reverse_only)
 
     with patch.object(client,"HELPERS",[helper]), patch.object(client,"os",SimpleNamespace(geteuid=lambda:0)):
-        if args.transition_only:
+        if args.transition_only or args.reverse_only:
             handoff()
             print("DTB SHA256",hashlib.sha256(dtb.read_bytes()).hexdigest(),flush=True)
             return
@@ -352,7 +485,7 @@ fi
         post("preview", {"profile":"single"}, 400)
         post("apply", {"profile":"a733-spi2-cs0","token":"0"*64}, 403, viewer=True)
         before_files = snapshot()
-        blocked = {"a733-spi3-on", "a733-uart6-txrx", "a733-uart6-rtscts", "a733-pwm8-on"}
+        blocked = {a733_panel.SPI3_TO_VIN,"a733-spi3-on", "a733-uart6-txrx", "a733-uart6-rtscts", "a733-pwm8-on"}
         blocked.update(o["id"] for o in state["choices"] if o["id"].startswith("a733-spi2-cs") and o["id"].endswith("3"))
         for option in state["choices"]:
             p = preview(option["id"])

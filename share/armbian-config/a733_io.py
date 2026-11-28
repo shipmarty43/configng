@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-from dt_clock_overlay import install_blob, tokens, write_selection
+from dt_clock_overlay import env_names, install_blob, replace_env_names, tokens, write_selection
 from uart_routes import FLOW_CONFLICTS, FLOW_PROP, cells, enabled, owners, read_tree, strings
 
 BASE = "allwinner/sun60i-a733-orangepi-zero3w.dtb"
@@ -45,6 +45,8 @@ def spi_parameters(values):
 
 
 SPI2_CS = {0: ("PB0", 11), 1: ("PB4", 7), 2: ("PB5", 12), 3: ("PB6", 35)}
+SPI3_KEYS = {"spi3-cs0", "spi3-cs1"}
+SPI3_PARKED = "opi_a733_spi3_saved_clocks"
 SPI2_KEYS = {f"spi2-cs{cs}" for cs in SPI2_CS}
 UART_FLOW = {"uart2": ("PB2 PB3", "5/3"), "uart6": ("PE2 PE3", "19/21")}
 
@@ -81,7 +83,7 @@ def selection(key, values):
         if values != ["release"]:
             raise ValueError("camera release disables vendor camera capture at next boot")
         return CAMERA, 'status = "disabled";', {}
-    if key in SPI2_KEYS or key in ("spi3-cs0", "spi3-cs1"):
+    if key in SPI2_KEYS or key in SPI3_KEYS:
         hz, mode = spi_parameters(values[:2])
         flags = ("spi-cpha;" if mode & 1 else "") + (" spi-cpol;" if mode & 2 else "")
         edit = f"spi-max-frequency = <{hz}>; {flags}"
@@ -161,6 +163,25 @@ def decode(name):
     return key, values
 
 
+def spi3_settings(names):
+    settings = {}
+    for name in names:
+        if name.startswith(PREFIX + "spi3-cs"):
+            key, _ = decode(name)
+            if key not in SPI3_KEYS or key in settings:
+                raise ValueError("Duplicate or invalid SPI3 clock selection")
+            settings[key] = name
+    return settings
+
+
+def saved_spi3(text):
+    names = env_names(text, SPI3_PARKED)
+    saved = spi3_settings(names)
+    if len(saved) != len(names) or saved.keys() & spi3_settings(tokens(text)).keys():
+        raise ValueError("Invalid parked SPI3 clock selection")
+    return saved
+
+
 def environment(text):
     config = {}
     for line in text.splitlines():
@@ -196,6 +217,10 @@ def compose(root, text, output, *, check_clocks=True):
         blobs.append(path)
     selected = {}
     device_clocks = set()
+    for name in saved_spi3(text).values():
+        path = folder / (name + ".dtbo")
+        if path.is_symlink() or path.read_bytes() != overlay(*decode(name)):
+            raise ValueError(f"Invalid saved SPI3 clock overlay {name}")
     for name in users:
         path = folder / (name + ".dtbo")
         if name.startswith(PREFIX):
@@ -403,6 +428,13 @@ def main():
         if key not in {"camera", "pinctrl-test", *SPI2_KEYS, "spi3-cs0", "spi3-cs1", *ROUTES} or key == "spi3":
             raise ValueError("Unknown configurable route")
         names = [n for n in tokens(before) if not n.startswith(PREFIX + key + "--")]
+        if key in SPI3_KEYS:
+            parked = saved_spi3(before)
+            parked.pop(key, None)
+            if a.action == "set":
+                names.extend(parked.values())
+                parked.clear()
+            before = replace_env_names(before, SPI3_PARKED, list(parked.values()))
         if a.action == "set":
             if key in SPI2_KEYS:
                 hz, _ = spi_parameters(values)

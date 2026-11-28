@@ -11,7 +11,7 @@ import urllib.request
 from werkzeug.serving import make_server
 
 
-def check(app, chrome, temp, *, board="h618", observe=None, protect=None, spi1=False, reverse_spi1=False, reverse_uart=False):
+def check(app, chrome, temp, *, board="h618", observe=None, protect=None, spi1=False, reverse_spi1=False, reverse_uart=False, reverse_camera=False):
     cdp_class = runpy.run_path(str(Path(__file__).resolve().parents[1] / "zero2w-browser-pixels.py"))["CDP"]
     with make_server("127.0.0.1", 0, app) as server:
         thread = Thread(target=server.serve_forever, daemon=True)
@@ -65,7 +65,7 @@ def check(app, chrome, temp, *, board="h618", observe=None, protect=None, spi1=F
             def preview_conflict():
                 preview(conflict)
                 assert js(f"el('apply').disabled && el('issues').textContent.includes('{owner}') && el('issues').textContent.includes('{pin}')")
-            if not (reverse_spi1 or reverse_uart):
+            if not (reverse_spi1 or reverse_uart or reverse_camera):
                 preview_conflict()
             if observe:
                 if board == "a733":
@@ -100,12 +100,19 @@ def check(app, chrome, temp, *, board="h618", observe=None, protect=None, spi1=F
                     rows = js("Array.from(el('i2c-rates').querySelectorAll('tbody tr'),r=>Array.from(r.cells,c=>c.textContent))")
                     assert rows == [[bus, "—" if live_uart else hz, ("сохранено " if saved_uart else "")+hz]
                                     for bus,hz in (("I²C0","200000 Гц"),("I²C1","400000 Гц"))], rows
-                if reverse_spi1 or reverse_uart:
+                def i2c2_rate(live_spi, saved_spi):
+                    row = js("Array.from(el('i2c-rates').querySelector('tbody tr').cells,c=>c.textContent)")
+                    assert row == ["I²C2", "—" if live_spi else "400000 Гц", "—" if saved_spi else "400000 Гц"], row
+                if reverse_spi1 or reverse_uart or reverse_camera:
                     assert owners(True,True) and js("el('undo').disabled")
                     if spi1:
                         rates("current",True)
                         preview("shared-to-i2c34-ph")
                         rates("candidate",False)
+                    elif reverse_camera:
+                        i2c2_rate(True,True)
+                        preview("a733-spi3-to-camera-i2c2")
+                        assert js("el('issues').textContent.includes('вернуть камеру') && el('candidate').textContent.includes('I²C2 · 400000 Гц')")
                     else:
                         pi_rates(True,True)
                         preview("uart2-rtscts-to-i2c01-pi")
@@ -117,11 +124,13 @@ def check(app, chrome, temp, *, board="h618", observe=None, protect=None, spi1=F
                     js("el('apply').click()")
                     until(lambda: js("!el('refresh').disabled") and owners(True,False))
                     if spi1: rates("current",False)
+                    elif reverse_camera: i2c2_rate(True,False)
                     else: pi_rates(True,False)
                     observe(False)
                     js("el('refresh').click()")
                     until(lambda: js("!el('refresh').disabled") and owners(False,False))
                     if reverse_uart: pi_rates(False,False)
+                    if reverse_camera: i2c2_rate(False,False)
                     preview_conflict()
                 assert owners(False,False)
                 if spi1: rates("current",False)
@@ -140,6 +149,10 @@ def check(app, chrome, temp, *, board="h618", observe=None, protect=None, spi1=F
                 js("el('refresh').click()")
                 until(lambda: js("!el('undo').disabled") and owners(True,True))
                 if spi1: rates("live",True)
+                if reverse_camera:
+                    i2c2_rate(True,True)
+                    print("PASS Chromium: direct SPI3 → VIN + I²C2, PE0 to VIN and 400000 Hz in preview/current/live; explicit SPI3 return, no undo",flush=True)
+                    return
                 if reverse_uart:
                     pi_rates(True,True)
                     print("PASS Chromium: UART2 → I2C0/I2C1 and explicit return; independent 200000/400000 Hz verified in preview, next-boot and live panels without undo",flush=True)
