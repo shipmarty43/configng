@@ -68,8 +68,8 @@ def plan_routes(target, catalog, before_text):
     if catalog is header and target == header.UART_TO_PI:
         return (header.ROUTES["i2c0-pi"], header.ROUTES["i2c1-pi"]), (header.RELEASES["uart2"],)
     if catalog is a733_panel and target == a733_panel.SPI3_TO_VIN:
-        hz = a733_panel.return_i2c2_hz(before_text)
-        return (catalog.ROUTES["a733-camera-default"], catalog.ROUTES[f"a733-i2c2-{hz}"]), (catalog.RELEASES["spi3"],)
+        buses = [catalog.ROUTES[f"a733-{port}-{hz}"] for port, hz in catalog.return_rates(before_text).items()]
+        return (catalog.ROUTES["a733-camera-default"], *buses), (catalog.RELEASES["spi3"],)
     route, releases = pin_handoff.selection(target, catalog)
     return (route,), releases
 
@@ -105,7 +105,7 @@ def stage(root, snapshot, work, target, board):
         if not backup:
             raise ValueError("No matching profile change to undo")
         rollback_reordered(backup_before, backup / "after", before, after,
-                           allowed=("overlays", "user_overlays", PARKED, i2c_clocks.PARKED) if board == "h618" else ("overlays", "user_overlays", a733_io.SPI3_PARKED, a733_io.I2C2_PARKED))
+                           allowed=("overlays", "user_overlays", PARKED, i2c_clocks.PARKED) if board == "h618" else ("overlays", "user_overlays", a733_io.SPI3_PARKED, *a733_io.I2C_PARKED.values()))
         if before.read_bytes() == (backup / "after").read_bytes():
             shutil.copyfile(backup_before, after)  # Also restore exact ordering/newlines.
     names = set()
@@ -241,7 +241,7 @@ def describe(work, target, dt, devices, locks, board):
         tree = read_tree(work / (name + ".dtb"))
         trees.append(tree)
         if board == "a733":
-            states.append(a733_panel.inventory(tree, saved_i2c2=a733_io.saved_i2c2_hz(a733_io.environment(env))))
+            states.append(a733_panel.inventory(tree, saved_rates=a733_io.saved_i2c_hz(a733_io.environment(env))))
             continue
         state = inventory(tree)
         state["pins"] = header.pins(tree)
@@ -270,12 +270,15 @@ def describe(work, target, dt, devices, locks, board):
                 for r in live_state["pins"] if r["pin"] in affected and r.get("gpio_consumer")]
     alternative = transition = None
     catalog = a733_panel if board == "a733" else header
+    before_text = (work / "before").read_text()
+    if board == "a733":
+        return_rates = a733_panel.return_rates(before_text)
     issues = (a733_panel.conflicts(candidate["pins"]) if board == "a733"
               else header.conflict_messages(candidate["pins"]))
     try:
         if board == "a733":
             a733_panel.validate_stock_pwm(trees[1], (work/"after").read_text())
-        routes, releases = plan_routes(target, catalog, (work/"before").read_text())
+        routes, releases = plan_routes(target, catalog, before_text)
         # SPI1 has its own full SPI tree/clock validator.
         mux_routes = [r for r in routes if r.group != "SPI1"]
         if mux_routes:
@@ -292,8 +295,8 @@ def describe(work, target, dt, devices, locks, board):
             transition = header.UART_TO_PI_LABEL
             issues.extend(header.uart_to_pi_issues(*trees, (work/"before").read_text(), changed))
         elif target == a733_panel.SPI3_TO_VIN:
-            transition = a733_panel.SPI3_TO_VIN_LABEL
-            issues.extend(a733_panel.spi3_to_vin_issues(*trees, (work/"before").read_text(), changed))
+            transition = a733_panel.return_label(return_rates)
+            issues.extend(a733_panel.spi3_to_vin_issues(*trees, before_text, changed, return_rates))
         elif releases:
             route, = routes
             transition = pin_handoff.transition_label(route, releases)
@@ -319,7 +322,7 @@ def describe(work, target, dt, devices, locks, board):
     return dict(board="Zero 3W" if board == "a733" else "Zero 2W", live=live_state, current=current, candidate=candidate,
                 changed=changed,
                 changes=changed_pins, warnings=warnings, issues=issues, alternative=alternative, transition=transition,
-                choices=a733_panel.choices() if board == "a733" else header.choices(), token=None if issues else token, undo=undo_token)
+                choices=a733_panel.choices(return_rates) if board == "a733" else header.choices(), token=None if issues else token, undo=undo_token)
 
 
 

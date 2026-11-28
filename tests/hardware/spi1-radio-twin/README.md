@@ -287,17 +287,19 @@ for byte. Set `PANEL_TEST_CHROMIUM` to a Chromium executable to exercise the
 Web buttons. Set `PANEL_TEST_DIALOG=1` to exercise the native dialog in a PTY
 with `dialog` and Python `pexpect` installed.
 
-### SPI3 to VIN and I²C2 on Zero 3W
+### SPI3 to VIN and independently clocked I²C2/I²C3 on Zero 3W
 
-The direct SPI menu operation `a733-spi3-to-camera-i2c2` validates the
-configured vendor SPI3 source, releases it, removes the camera release overlay
-and enables TWI2 at its saved rate. Releasing I²C2 for SPI3 stores the
-effective `clock-frequency` from the composed source DTB in
-`opi_a733_i2c2_saved_hz` (100000 or 400000). Restoration consumes the value
-in the current boot environment; an SPI3 setup predating the field retains
-the previous 400 kHz fallback. A new explicit bus selection or A733IO reset
-supersedes the saved choice. One boot-environment commit restores camera
-MCLK0 (PE0 / physical 24) and I²C2 SCL/SDA (PE1/PE2 / physical 23/19).
+With all three owners present, the SPI3 preview offers
+`a733-spi3-on+camera+i2c2+i2c3`. Saving releases all five pads in one
+transaction. The broker reads each enabled bus's effective SCL from the
+composed source DTB and records it in its own boot variable
+(`opi_a733_i2c2_saved_hz`, `opi_a733_i2c3_saved_hz`). Each accepts
+100000 or 400000 Hz. The direct return retains its existing API ID
+`a733-spi3-to-camera-i2c2`. Its label names the buses to be restored.
+One save returns PE0 (24) to VIN MCLK0, PE1/PE2 (23/19) to I²C2 and
+PE3/PE4 (21/26) to I²C3 when both selections were present.
+A single saved bus returns alone with VIN. A legacy SPI3 environment with
+neither setting retains the original VIN + I²C2 at 400 kHz behaviour.
 The candidate must select the actual MCLK0 default pinctrl function and leave
 the camera as the sole owner of PE0. Unknown SPI clients, foreign providers and
 conflicting pin assignments block the change. Per-CS A733IO clock/mode
@@ -308,10 +310,10 @@ selected again.
 python3 tests/hardware/check-a733-panel.py --reverse-only "$A733_ALLWINNER_DTB_DIR" "$GUI_CHECKOUT"
 ```
 
-Each frontend selects both 100 and 400 kHz and exercises the handoff and
+Each frontend selects the 100/400 and 400/100 kHz pairs and exercises the handoff and
 explicit camera return. For each return the fixture provisions a fresh SPI3
 boot root from the current environment and installed overlays, with no journal.
-Checks cover the live and next-boot pin owners, actual MCLK mux, the stored
-rate while SPI3 is active and the composed TWI2 `clock-frequency`. An optional third
+Checks cover the live and next-boot pin owners, actual MCLK mux, both stored
+rates while SPI3 is active and both composed `clock-frequency` values. An optional third
 path selects the extracted package prefix. Set `PANEL_TEST_DIALOG=1` and
 `PANEL_TEST_CHROMIUM` to exercise native dialog (pexpect) and Chromium.

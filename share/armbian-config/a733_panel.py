@@ -14,7 +14,6 @@ PADS = header_gpio.PADS["a733"]
 DEBUG = io.SOC + "uart@2500000"
 RESERVES = {"camera": io.CAMERA, "pinctrl-test": io.PIN_TEST}
 SPI3_TO_VIN = "a733-spi3-to-camera-i2c2"
-SPI3_TO_VIN_LABEL = "Отключить SPI3, вернуть камеру и восстановить частоту I²C2"
 SPI3_CS = {0: ("PE0", 24), 1: ("PE4", 26)}
 SPI_SIGNALS = {"spi2": ("CS0", "CLK", "MOSI", "MISO"),
                "spi3": ("CLK", "MOSI", "MISO", "CS1", "CS0")}
@@ -94,27 +93,33 @@ RELEASES = {r.port: r for r in ROUTES.values() if
             (r.port in RESERVES and r.values == ("release",)) or (r.port not in RESERVES and not r.values)}
 
 
-def choices():
+def return_label(ports):
+    buses = " и ".join(f"I²C{port[-1]}" for port in ports)
+    frequency = "частоту" if len(ports) == 1 else "частоты"
+    return f"Отключить SPI3, вернуть камеру и восстановить {frequency} {buses}"
+
+
+def choices(rates):
     result = [dict(id=key, group=route.group, label=route.label) for key, route in ROUTES.items()]
-    result.append(dict(id=SPI3_TO_VIN, group="SPI", label=SPI3_TO_VIN_LABEL))
+    result.append(dict(id=SPI3_TO_VIN, group="SPI", label=return_label(rates)))
     return result
 
 
-def return_i2c2_hz(text):
-    saved = io.saved_i2c2_hz(io.environment(text))
-    if saved is not None:
-        return saved
-    # An already applied return remains idempotent with either explicit rate.
+def return_rates(text):
+    rates = io.saved_i2c_hz(io.environment(text))
+    # Include managed active buses so repeating an applied return is a no-op.
     for name in tokens(text):
-        if name.startswith(io.PREFIX + "i2c2--"):
-            _, values = io.decode(name)
-            return int(values[0])
-    return 400000  # Previous BUS002 behaviour for a legacy SPI3 configuration.
+        if name.startswith(io.PREFIX):
+            port, values = io.decode(name)
+            if port in io.I2C_PARKED:
+                rates[port] = int(values[0])
+    # Legacy SPI3 boots predate saved SCL settings and restored only I²C2.
+    return dict(sorted(rates.items())) if rates else {"i2c2": 400000}
 
 
 def edit_release(route, before, after, folder):
     edit(route, before, after, folder)
-    if route.port != "i2c2":
+    if route.port not in io.I2C_PARKED:
         return
     # Read the effective SCL before the stock/managed provider is removed.
     # This DTB is local to the private plan and cannot change the live bus.
@@ -122,9 +127,9 @@ def edit_release(route, before, after, folder):
     if enabled(nodes, route.path):
         hz, = cells(nodes[route.path]["clock-frequency"])
         values = [str(hz)]
-        if values[0] not in io.TWI_RATES or selected.get("i2c2", values) != values:
-            raise ValueError("I²C2: неподдерживаемая или переопределённая частота")
-        after.write_text(replace_env_names(after.read_text(), io.I2C2_PARKED, values))
+        if values[0] not in io.TWI_RATES or selected.get(route.port, values) != values:
+            raise ValueError(f"I²C{route.port[-1]}: неподдерживаемая или переопределённая частота")
+        after.write_text(replace_env_names(after.read_text(), io.I2C_PARKED[route.port], values))
 
 
 def edit(route, before, after, folder, *, strip=False):
@@ -139,8 +144,8 @@ def edit(route, before, after, folder, *, strip=False):
     header_panel.replace_stock(text, after, existing, target_stock)
     text = after.read_text()
     key = io.PREFIX + route.port + "--"
-    if route.port == "i2c2" and route.values and not strip:
-        text = replace_env_names(text, io.I2C2_PARKED, [])
+    if route.port in io.I2C_PARKED and route.values and not strip:
+        text = replace_env_names(text, io.I2C_PARKED[route.port], [])
     old = tokens(text)
     names = [n for n in old if not n.startswith(key)]
     if route.port == "spi3":
@@ -199,7 +204,7 @@ def conflicts(rows):
         r["pad"] in ("PB9", "PB10") and {o["path"] for o in r["owners"]} == {DEBUG, io.PIN_TEST})])
 
 
-def inventory(tree, dt=None, devices=None, *, saved_i2c2=None):
+def inventory(tree, dt=None, devices=None, *, saved_rates=None):
     rows, buses = [], []
     for port in SPI_SIGNALS:
         path = io.SOC + io.ROUTES[port][0]
@@ -223,13 +228,15 @@ def inventory(tree, dt=None, devices=None, *, saved_i2c2=None):
                 row["endpoint"] = endpoints[0] if len(endpoints) == 1 else None
             rows.append(row)
     rows.sort(key=lambda row: (row["bus"], row["cs"]))
-    i2c2 = io.SOC + io.ROUTES["i2c2"][0]
     clocks = {}
-    if enabled(tree, i2c2):
-        hz, = cells(tree[i2c2]["clock-frequency"])
-        clocks["twi2"] = dict(hz=hz, saved=False)
-    elif saved_i2c2 is not None:
-        clocks["twi2"] = dict(hz=saved_i2c2, saved=True)
+    for port in io.I2C_PARKED:
+        node, bus, _, _ = io.ROUTES[port]
+        path = io.SOC + node
+        if enabled(tree, path):
+            hz, = cells(tree[path]["clock-frequency"])
+            clocks[bus] = dict(hz=hz, saved=False)
+        elif saved_rates and port in saved_rates:
+            clocks[bus] = dict(hz=saved_rates[port], saved=True)
     return dict(profile="a733", buses=buses, pins=pins(tree), rows=rows, i2c_clocks=clocks)
 
 
@@ -260,17 +267,17 @@ def route_issues(route, base, before, after):
     return []
 
 
-def spi3_to_vin_issues(before, after, text, changed):
+def spi3_to_vin_issues(before, after, text, changed, rates):
     spi = ROUTES["a733-spi3-off"]
     issues = route_issues(spi, after, before, after)
     stock = io.environment(text).get("overlays", "").split()
     known = spi.stock in stock or "sun60i-a733-" + spi.stock in stock or bool(io.spi3_settings(tokens(text)))
     if changed and not (known and enabled(before, spi.path)):
         issues.append("Для перехода требуется выбранный маршрут SPI3.")
-    hz = return_i2c2_hz(text)
-    twi = ROUTES[f"a733-i2c2-{hz}"].path
-    if not enabled(after, twi) or cells(after[twi].get("clock-frequency", b"")) != [hz]:
-        issues.append(f"Итоговый DTB не подтверждает I²C2 на {hz} Гц.")
+    for port, hz in rates.items():
+        twi = ROUTES[f"a733-{port}-{hz}"].path
+        if not enabled(after, twi) or cells(after[twi].get("clock-frequency", b"")) != [hz]:
+            issues.append(f"Итоговый DTB не подтверждает I²C{port[-1]} на {hz} Гц.")
     # VIN also declares sleep and auxiliary clocks. Check the actual MCLK0
     # default mux as well as exclusive ownership of the physical header pad.
     vin = after[io.CAMERA]

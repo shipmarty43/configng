@@ -46,7 +46,7 @@ def spi_parameters(values):
 
 SPI2_CS = {0: ("PB0", 11), 1: ("PB4", 7), 2: ("PB5", 12), 3: ("PB6", 35)}
 SPI3_KEYS = {"spi3-cs0", "spi3-cs1"}
-I2C2_PARKED = "opi_a733_i2c2_saved_hz"
+I2C_PARKED = {"i2c2": "opi_a733_i2c2_saved_hz", "i2c3": "opi_a733_i2c3_saved_hz"}
 TWI_RATES = ("100000", "400000")
 SPI3_PARKED = "opi_a733_spi3_saved_clocks"
 SPI2_KEYS = {f"spi2-cs{cs}" for cs in SPI2_CS}
@@ -198,13 +198,14 @@ def environment(text):
     return config
 
 
-def saved_i2c2_hz(env):
-    value = env.get(I2C2_PARKED)
-    if value is None:
-        return None
-    if value not in TWI_RATES:
-        raise ValueError("Недопустимая сохранённая частота I²C2. Допустимы 100000 и 400000 Гц.")
-    return int(value)
+def saved_i2c_hz(env):
+    rates = {}
+    for port, key in I2C_PARKED.items():
+        if key in env:
+            if env[key] not in TWI_RATES:
+                raise ValueError(f"Недопустимая сохранённая частота I²C{port[-1]}. Допустимы 100000 и 400000 Гц.")
+            rates[port] = int(env[key])
+    return rates
 
 
 def compose(root, text, output, *, check_clocks=True):
@@ -260,8 +261,9 @@ def compose(root, text, output, *, check_clocks=True):
         Path(output).write_bytes(dt.read_bytes())
         nodes = base
     board(nodes)
-    if saved_i2c2_hz(env) is not None and enabled(nodes, SOC + ROUTES["i2c2"][0]):
-        raise ValueError("I²C2 has both an active route and a saved frequency")
+    for port in saved_i2c_hz(env):
+        if enabled(nodes, SOC + ROUTES[port][0]):
+            raise ValueError(f"I²C{port[-1]} has both an active route and a saved frequency")
     return nodes, selected
 
 
@@ -441,8 +443,8 @@ def main():
         if key not in {"camera", "pinctrl-test", *SPI2_KEYS, "spi3-cs0", "spi3-cs1", *ROUTES} or key == "spi3":
             raise ValueError("Unknown configurable route")
         names = [n for n in tokens(before) if not n.startswith(PREFIX + key + "--")]
-        if key == "i2c2":
-            before = replace_env_names(before, I2C2_PARKED, [])
+        if key in I2C_PARKED:
+            before = replace_env_names(before, I2C_PARKED[key], [])
         if key in SPI3_KEYS:
             parked = saved_spi3(before)
             parked.pop(key, None)

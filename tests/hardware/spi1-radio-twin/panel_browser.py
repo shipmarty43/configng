@@ -72,6 +72,9 @@ def check(app, chrome, temp, *, board="h618", observe=None, protect=None, spi1=F
                     routes = {"19":["I²C2 SDA","SPI3 MOSI"], "23":["I²C2 SCL","SPI3 CLK"],
                               "24":["Камера VIN","SPI3 CS0"]}
                     parts = ("камеру VIN","I²C2","SPI3")
+                    if reverse_camera:
+                        routes.update({"21":["I²C3 SCL","SPI3 MISO"], "26":["I²C3 SDA","SPI3 CS1"]})
+                        parts += ("I²C3",)
                 elif spi1:
                     routes = {"18":["I²C3 SCL","nRF24 CE"], "24":["I²C3 SDA","SPI1 CS2"],
                               "19":["I²C4 SDA","SPI1 MOSI"], "23":["I²C4 SCL","SPI1 CLK"]}
@@ -101,50 +104,62 @@ def check(app, chrome, temp, *, board="h618", observe=None, protect=None, spi1=F
                     assert rows == [[bus, "—" if live_uart else hz, ("сохранено " if saved_uart else "")+hz]
                                     for bus,hz in (("I²C0","200000 Гц"),("I²C1","400000 Гц"))], rows
                 if reverse_camera:
-                    def i2c2_rate(hz, live_spi, saved_spi):
-                        row = js("Array.from(el('i2c-rates').querySelector('tbody tr').cells,c=>c.textContent)")
-                        assert row == ["I²C2", "—" if live_spi else f"{hz} Гц",
-                                       ("сохранено " if saved_spi else "")+f"{hz} Гц"], row
-                    def restore_camera(hz):
+                    assert js("el('i2c-heading').textContent") == "Частоты I²C2 и I²C3"
+                    def clock_rows():
+                        return js("Array.from(el('i2c-rates').querySelectorAll('tbody tr'),r=>Array.from(r.cells,c=>c.textContent))")
+                    def check_clocks(live_spi, saved_spi):
+                        assert clock_rows() == [
+                            [f"I²C{bus}", "—" if live_spi else f"{hz} Гц", ("сохранено " if saved_spi else "")+f"{hz} Гц"]
+                            for bus,hz in clocks.items()]
+                    def check_candidate(saved):
+                        summary = js("el('candidate').textContent")
+                        for bus, hz in clocks.items():
+                            assert f"I²C{bus} · {'сохранено ' if saved else ''}{hz} Гц" in summary, summary
+                    def restore_camera():
                         assert owners(True,True) and js("el('undo').disabled")
-                        i2c2_rate(hz,True,True)
+                        check_clocks(True,True)
                         preview("a733-spi3-to-camera-i2c2")
                         assert js("!el('apply').disabled && el('issues').textContent.includes('вернуть камеру')")
-                        assert f"I²C2 · {hz} Гц" in js("el('candidate').textContent")
+                        assert "I²C2 и I²C3" in js("el('issues').textContent")
+                        check_candidate(False)
                         diff = js("el('changes').textContent")
                         assert all(n in diff for pair in routes.values() for n in pair)
                         js("el('apply').click()")
                         until(lambda: js("!el('refresh').disabled") and owners(True,False))
-                        i2c2_rate(hz,True,False)
+                        check_clocks(True,False)
                         observe(False)
                         js("el('refresh').click()")
                         until(lambda: js("!el('refresh').disabled") and owners(False,False))
-                        i2c2_rate(hz,False,False)
+                        check_clocks(False,False)
 
-                    restore_camera(100000)
-                    for hz in (400000,100000):
-                        preview(f"a733-i2c2-{hz}")
-                        assert js("!el('apply').disabled")
-                        js("el('apply').click()")
-                        until(lambda: js("!el('refresh').disabled") and
-                              f"{hz} Гц" == js("el('i2c-rates').querySelector('tbody tr').cells[2].textContent"))
-                        observe(False,hz)
-                        js("el('refresh').click()")
-                        until(lambda: js("!el('refresh').disabled"))
-                        i2c2_rate(hz,False,False)
+                    clocks = {2:100000, 3:400000}
+                    restore_camera()
+                    for pair in ((400000,100000),(100000,400000)):
+                        for bus,hz in zip((2,3),pair,strict=True):
+                            clocks[bus] = hz
+                            preview(f"a733-i2c{bus}-{hz}")
+                            assert js("!el('apply').disabled")
+                            check_candidate(False)
+                            js("el('apply').click()")
+                            until(lambda: js("!el('refresh').disabled") and
+                                  [r[2] for r in clock_rows()] == [f"{v} Гц" for v in clocks.values()])
+                            observe(False,(f"i2c{bus}",hz))
+                            js("el('refresh').click()")
+                            until(lambda: js("!el('refresh').disabled"))
+                            check_clocks(False,False)
                         preview_conflict()
                         js("el('issues').querySelector('button').click()")
                         until(lambda: js("!el('apply').disabled"))
                         assert all(p in js("el('issues').textContent") for p in parts)
-                        assert f"I²C2 · сохранено {hz} Гц" in js("el('candidate').textContent")
+                        check_candidate(True)
                         js("el('apply').click()")
                         until(lambda: js("!el('refresh').disabled") and owners(False,True))
-                        i2c2_rate(hz,False,True)
+                        check_clocks(False,True)
                         observe(True)
                         js("el('refresh').click()")
                         until(lambda: js("!el('refresh').disabled") and owners(True,True))
-                        restore_camera(hz)
-                    print("PASS Chromium: selected 400 and 100 kHz; each SPI3 handoff and direct camera return verified in preview, next-boot and live DT without undo",flush=True)
+                        restore_camera()
+                    print("PASS Chromium: independent I2C2/I2C3 clocks and five pad owners in preview, pending and simulated live DT after each return",flush=True)
                     return
                 if reverse_spi1 or reverse_uart:
                     assert owners(True,True) and js("el('undo').disabled")

@@ -42,11 +42,13 @@ def sysfs(dt, dest):
             (path/key).write_bytes(val)
 
 
-def native_dialog(helper, undo, *, reverse_index=None, i2c_index=None, hz=400000):
+def native_dialog(helper, undo, *, reverse_index=None, i2c_index=None, rates=None):
     """Drive the actual BUS002 dialogs. Opt in with PANEL_TEST_DIALOG=1 (pexpect)."""
     import pexpect
     down = "\x1bOB"
     confirm = "\x1bOD\r"
+    rates = rates or {"i2c2": 400000}
+    owners = "камеру VIN, I²C2 и I²C3" if "i2c3" in rates else "камеру VIN и I²C2"
     with pexpect.spawn(str(helper), ["dialog"], encoding="utf-8", timeout=25,
                        dimensions=(34,120), env=os.environ | {"TERM":"xterm","LC_ALL":"C.UTF-8"}) as tty:
         tty.expect_exact("40-контактная")
@@ -57,7 +59,8 @@ def native_dialog(helper, undo, *, reverse_index=None, i2c_index=None, hz=400000
             tty.expect_exact("Выберите маршрут")
             tty.send(down*i2c_index + "\r")
             tty.expect_exact("Сохранить для следующей загрузки?")
-            tty.expect_exact(f"I²C2 · {hz} Гц")
+            for port, hz in rates.items():
+                tty.expect_exact(f"I²C{port[-1]} · {hz} Гц")
             tty.send(confirm)
         else:
             tty.send(down + "\r")
@@ -65,15 +68,16 @@ def native_dialog(helper, undo, *, reverse_index=None, i2c_index=None, hz=400000
             tty.send(down*(9 if reverse_index is None else reverse_index) + "\r")
             if reverse_index is None:
                 tty.expect_exact("Предпросмотр перехода?")
-                tty.expect_exact("камеру VIN и I²C2")
+                tty.expect_exact(owners)
                 tty.send(confirm)
             tty.expect_exact("Сохранить для следующей загрузки?")
             if reverse_index is None:
-                tty.expect_exact("камеру VIN и I²C2")
-                tty.expect_exact(f"сохранено {hz} Гц")
+                tty.expect_exact(owners)
             else:
                 tty.expect_exact("вернуть камеру")
-                tty.expect_exact(f"{hz} Гц")
+            for port, hz in rates.items():
+                saved = "сохранено " if reverse_index is None else ""
+                tty.expect_exact(f"I²C{port[-1]} · {saved}{hz} Гц")
             tty.send(confirm)
         tty.expect_exact("Сохранено для")
         tty.send("\r")
@@ -87,15 +91,20 @@ def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
     original = env.read_bytes()
     # Keep a real unrelated route, comments and ordering across both UI paths.
     env.write_bytes(original + b"# keep this assignment in place\noverlays=i2c0\n")
-    hz = 100000 if reverse else 400000
-    enable_i2c = f"a733-i2c2-{hz}"
-    p = post("preview", {"profile":enable_i2c}, viewer=True)
-    post("apply", {"profile":enable_i2c,"token":p["token"]})
+    initial_rates = {"i2c2":100000, "i2c3":400000} if reverse else {"i2c2":400000}
+    rates = initial_rates.copy()
+    for port, hz in rates.items():
+        enable_i2c = f"a733-{port}-{hz}"
+        p = post("preview", {"profile":enable_i2c}, viewer=True)
+        post("apply", {"profile":enable_i2c,"token":p["token"]})
     baseline = env.read_bytes()
     spi_path = io.SOC + io.ROUTES["spi3"][0]
     i2c_path = io.SOC + io.ROUTES["i2c2"][0]
     routes = {19:(i2c_path,"I²C2 SDA","SPI3 MOSI"), 23:(i2c_path,"I²C2 SCL","SPI3 CLK"),
               24:(io.CAMERA,"Камера VIN · MCLK","SPI3 CS0")}
+    if reverse:
+        i2c3 = io.SOC + io.ROUTES["i2c3"][0]
+        routes.update({21:(i2c3,"I²C3 SCL","SPI3 MISO"), 26:(i2c3,"I²C3 SDA","SPI3 CS1")})
     journal = boot / "armbianEnv.txt.a733-panel-backups"
     def history():
         return set(journal.glob("change.*"))
@@ -109,7 +118,11 @@ def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
         tree, saved = io.compose(boot, env.read_text(), image)
         io.verify(tree, saved)
         assert io.enabled(tree, io.CAMERA) == (not spi)
-        assert io.enabled(tree, i2c_path) == (not spi)
+        for port, hz in rates.items():
+            path = io.SOC + io.ROUTES[port][0]
+            assert io.enabled(tree, path) == (not spi)
+            if not spi:
+                assert io.cells(tree[path]["clock-frequency"]) == [hz]
         assert io.enabled(tree, spi_path) == spi
         if not spi:
             vin=tree[io.CAMERA]
@@ -117,7 +130,6 @@ def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
             group,=(g for path,g in tree.items() if path.rpartition("/")[0]==io.PIO and
                     g.get("phandle")==vin[f"pinctrl-{index}"])
             assert io.strings(group["pins"])==["PE0"] and io.strings(group["function"])==["mcsi0"]
-            assert io.cells(tree[i2c_path]["clock-frequency"]) == [hz]
         assert io.enabled(tree, io.SOC + io.ROUTES["i2c0"][0])
         live = tmp / f"handoff-boot-{boot_number}"
         sysfs(image, live)
@@ -130,7 +142,8 @@ def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
             for pin, (source, old, new) in routes.items():
                 assert pins[pin] == [{"path":spi_path if spi else source, "label":new if spi else old}]
             assert [(r["cs"],r["pin"]) for r in model["rows"]] == ([(0,24),(1,26)] if spi else [])
-            expected = {} if spi and section=="live" else {"twi2":{"hz":hz,"saved":spi}}
+            expected = {} if spi and section=="live" else {
+                io.ROUTES[port][1]:{"hz":hz,"saved":spi} for port,hz in rates.items()}
             assert model["i2c_clocks"] == expected, (section,model["i2c_clocks"],expected)
 
     def preview(target):
@@ -142,33 +155,35 @@ def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
         assert (change/"after").read_bytes() == env.read_bytes() != baseline
 
     plain = "a733-spi3-on"
-    combined = plain + "+camera+i2c2"
+    combined = "+".join([plain, "camera", *rates])
+    label = a733_panel.return_label(rates)
     # All selection/confirmation dialogs of the GUI TUI call the real broker.
     module = SystemModule()
     menu = dict(module.get_menu_items())["Шины и контакты"]
 
-    def tui(action):
+    def tui(action, port=None):
         def select(title, items):
             if "Zero 3W" in title:
                 if action == "rate":
                     return items.index("I²C")
                 return items.index("Откатить последнее изменение" if action == "undo" else "SPI")
             if title.startswith("I²C ·"):
-                return next(i for i,item in enumerate(items) if item.startswith(f"I²C2 · {hz//1000} кГц"))
+                return next(i for i,item in enumerate(items) if item.startswith(f"I²C{port[-1]} · {rates[port]//1000} кГц"))
             if title.startswith("SPI ·"):
                 if action == "reverse" or (reverse and action == "cancel"):
-                    return items.index(a733_panel.SPI3_TO_VIN_LABEL)
+                    return items.index(label)
                 return next(i for i, item in enumerate(items) if item.startswith("SPI3 · CS0"))
             if "Конфликт" in title:
                 assert all(f"Вывод {pin} (" in title for pin in routes)
                 return next(i for i, item in enumerate(items) if all(n in item for n in ("камеру VIN","I²C2","SPI3")))
             if action == "rate":
-                assert f"I²C2 · {hz} Гц" in title
+                assert all(f"I²C{p[-1]} · {hz} Гц" in title for p,hz in rates.items())
             elif action == "reverse" or (reverse and action == "cancel"):
-                assert a733_panel.SPI3_TO_VIN_LABEL in title and f"I²C2 · {hz} Гц" in title, title
+                assert label in title and all(f"I²C{p[-1]} · {hz} Гц" in title for p,hz in rates.items()), title
                 assert all(old in title and new in title for _,old,new in routes.values())
             else:
                 assert all(n in title for n in ("камеру VIN","I²C2","SPI3 CS0","SPI3 MOSI","SPI3 CLK"))
+                assert all(f"I²C{p[-1]} · сохранено {hz} Гц" in title for p,hz in rates.items())
             return items.index("Назад" if action == "cancel" else "Сохранить для следующей загрузки")
         with patch.object(module,"show_menu",side_effect=select), patch.object(module,"show_message"), \
              patch.object(module,"show_error",side_effect=AssertionError):
@@ -179,6 +194,24 @@ def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
                 for p in boot.rglob("*") if not p.is_symlink()}
 
     if reverse:
+        proposed = preview(plain)
+        assert not proposed["token"] and proposed["alternative"]["id"] == combined
+        partial = preview(plain + "+camera+i2c2")
+        assert not partial["token"] and partial["issues"] and env.read_bytes() == baseline
+        # A client on the last released bus must keep all three original owners.
+        extra = boot/"overlay-user"/"protected-i2c3.dtbo"
+        subprocess.run(["dtc","-q","-@","-o",extra],input=(
+            '/dts-v1/;/plugin/; &{/soc@3000000/twi@2513000} { sensor@48 { compatible="test,sensor"; reg=<0x48>; }; };'
+        ).encode(), check=True)
+        io.write_selection(baseline.decode(),env,[*io.tokens(baseline.decode()),extra.stem])
+        protected_files = {p:p.read_bytes() for p in boot.rglob("*") if p.is_file()}
+        records = history()
+        assert any("sensor@48" in issue for issue in preview(combined)["issues"])
+        post("apply", {"profile":combined,"token":"0"*64},409)
+        assert history()==records
+        assert {p:p.read_bytes() for p in boot.rglob("*") if p.is_file()} == protected_files
+        env.write_bytes(baseline)
+        extra.unlink()
         # Seed via the normal forward transition, then provision each frontend
         # from the selected files alone. No frontend receives the seed journal.
         post("apply", {"profile":combined, "token":preview(combined)["token"]})
@@ -206,13 +239,13 @@ def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
             reboot(True)
             assert not get()["undo"] and not list(boot.glob("*-backups"))
 
-        def native(action):
-            choice = {"reverse":key, "rate":f"a733-i2c2-{hz}", "save":plain}[action]
+        def native(action, port=None):
+            choice = f"a733-{port}-{rates[port]}" if action=="rate" else (key if action=="reverse" else plain)
             group = "I²C" if action=="rate" else "SPI"
             if os.environ.get("PANEL_TEST_DIALOG"):
                 ids = [o["id"] for o in get()["choices"] if o["group"]==group]
                 native_dialog(helper,False,reverse_index=ids.index(choice) if action=="reverse" else None,
-                              i2c_index=ids.index(choice) if action=="rate" else None,hz=hz)
+                              i2c_index=ids.index(choice) if action=="rate" else None,rates=rates)
             else:
                 res = subprocess.run([helper,"native"],env=os.environ|{"GROUP":group,"CHOICE":choice},
                                      check=True,capture_output=True,text=True)
@@ -220,7 +253,7 @@ def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
 
         fronts = ["urwid","native"] + (["Chromium"] if browser else [])
         for frontend in fronts:
-            hz = 100000
+            rates = initial_rates.copy()
             if boot.exists():
                 boot.rename(tmp/f"previous-{frontend}")
             fresh(frontend)
@@ -228,9 +261,10 @@ def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
             initial_rows = get()["current"]["rows"]
             untouched = contents()
             plan = preview(key)
-            assert contents()==untouched and plan["transition"]==a733_panel.SPI3_TO_VIN_LABEL
+            assert contents()==untouched and plan["transition"]==label
             assert plan["token"] and not plan["issues"]
-            assert plan["candidate"]["i2c_clocks"]["twi2"]["hz"]==hz
+            assert plan["candidate"]["i2c_clocks"]=={
+                io.ROUTES[p][1]:dict(hz=hz,saved=False) for p,hz in rates.items()}
             delta = {r["pin"]:r for r in plan["changes"]}
             for pin,(source,old,new) in routes.items():
                 assert delta[pin]["before"] == [dict(path=spi_path,label=new)]
@@ -245,19 +279,27 @@ def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
                 env.write_bytes(start)
                 # Only the recorded rate authorizes restoration. Legacy SPI3
                 # boots keep the previous 400 kHz fallback; stale DTBOs do not select it.
-                env.write_text(io.replace_env_names(start.decode(),io.I2C2_PARKED,[]))
-                legacy = preview(key)
-                assert legacy["token"] and legacy["candidate"]["i2c_clocks"]["twi2"]["hz"]==400000
-                changed = io.replace_env_names(start.decode(),io.I2C2_PARKED,["400000"])
-                env.write_text(changed)
-                post("apply", {"profile":key,"token":plan["token"]},409)
-                assert env.read_text()==changed and not history()
-                for invalid in ("250000","0","garbage"):
-                    env.write_text(io.replace_env_names(start.decode(),io.I2C2_PARKED,[invalid]))
-                    corrupted = env.read_bytes()
-                    assert "I²C2" in post("preview", {"profile":key},503)["error"]
-                    post("apply", {"profile":key,"token":plan["token"]},503)
-                    assert env.read_bytes()==corrupted and not history()
+                legacy = start.decode()
+                for port, marker in io.I2C_PARKED.items():
+                    legacy = io.replace_env_names(legacy,marker,[])
+                    env.write_text(io.replace_env_names(start.decode(),marker,[]))
+                    single = preview(key)
+                    assert single["token"] and single["candidate"]["i2c_clocks"] == {
+                        io.ROUTES[p][1]:dict(hz=hz,saved=False) for p,hz in rates.items() if p!=port}
+                    other_rate = 400000 if rates[port] == 100000 else 100000
+                    changed = io.replace_env_names(start.decode(),marker,[str(other_rate)])
+                    env.write_text(changed)
+                    post("apply", {"profile":key,"token":plan["token"]},409)
+                    assert env.read_text()==changed and not history()
+                    for invalid in ("250000","0","garbage"):
+                        env.write_text(io.replace_env_names(start.decode(),marker,[invalid]))
+                        corrupted = env.read_bytes()
+                        assert f"I²C{port[-1]}" in post("preview", {"profile":key},503)["error"]
+                        post("apply", {"profile":key,"token":plan["token"]},503)
+                        assert env.read_bytes()==corrupted and not history()
+                env.write_text(legacy)
+                legacy_plan = preview(key)
+                assert legacy_plan["token"] and legacy_plan["candidate"]["i2c_clocks"]=={"twi2":dict(hz=400000,saved=False)}
                 env.write_bytes(start)
                 env.write_text(original.decode()+"overlays=i2c0\n")
                 assert not preview(key)["token"]
@@ -281,20 +323,21 @@ def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
                     extra.unlink()
             previous = start
             entries = set()
-            def observe(spi, new_hz=None):
-                nonlocal previous, entries, hz
-                if new_hz is not None:
-                    hz = new_hz
+            def observe(spi, selection=None):
+                nonlocal previous, entries
+                if selection:
+                    port, hz = selection
+                    rates[port] = hz
                 now = history()
                 entry, = now-entries
                 assert (entry/"before").read_bytes()==previous and (entry/"after").read_bytes()==env.read_bytes()!=previous
                 entries, previous = now, env.read_bytes()
                 reboot(spi)
-                assert io.saved_i2c2_hz(io.environment(previous.decode())) == (hz if spi else None)
+                assert io.saved_i2c_hz(io.environment(previous.decode())) == (rates if spi else {})
                 if spi:
                     assert get()["current"]["rows"]==initial_rows
                     # Provision a new boot root with the new environment and overlays only.
-                    prior_boot = tmp/f"spi-{frontend}-{hz}"
+                    prior_boot = tmp/f"spi-{frontend}-{rates['i2c2']}"
                     boot.rename(prior_boot)
                     boot.mkdir()
                     (boot/"dtb").symlink_to((prior_boot/"dtb").resolve())
@@ -305,7 +348,7 @@ def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
                     assert not history() and not get()["undo"]
                 else:
                     assert io.saved_spi3(env.read_text())==io.spi3_settings(io.tokens(start.decode()))
-                    if new_hz is None:
+                    if selection is None:
                         repeat = preview(key)
                         assert not repeat["changed"] and not repeat["issues"],repeat
                         post("apply", {"profile":key,"token":repeat["token"]})
@@ -316,16 +359,17 @@ def check_transition(tmp, helper, get, post, browser=None, *, reverse=False):
                 drive = native if frontend=="native" else tui
                 drive("reverse")
                 observe(False)
-                for new_hz in (400000,100000):
-                    hz = new_hz
-                    drive("rate")
-                    observe(False,new_hz)
+                for pair in ((400000,100000),(100000,400000)):
+                    for port, hz in zip(("i2c2","i2c3"),pair,strict=True):
+                        rates[port] = hz
+                        drive("rate",port)
+                        observe(False,(port,hz))
                     drive("save")
                     observe(True)
                     drive("reverse")
                     observe(False)
             assert len(entries)==1
-            print(f"PASS {frontend}: selected I²C2 at 100/400 kHz, saved through SPI3, restored VIN MCLK0 on pin 24 and the chosen frequency on 23/19; fresh journal and one save per return, no undo",flush=True)
+            print(f"PASS {frontend}: VIN + I2C2/I2C3 (400/100 and 100/400 kHz) to SPI3 in one save; direct return restored all five pins and both DT clocks with an empty journal",flush=True)
         return
     try:
         reboot(False)
