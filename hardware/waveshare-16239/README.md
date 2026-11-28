@@ -33,11 +33,20 @@ includes the sources and polling patch with the binaries.
 [rpi-panel-attiny-regulator.c](https://raw.githubusercontent.com/orangepi-xunlong/linux-orangepi/2ac08e8c7cdc28abbdc5c9a9dd812f887ae9c79f/drivers/regulator/rpi-panel-attiny-regulator.c) · [edt-ft5x06.c](https://raw.githubusercontent.com/raspberrypi/linux/bba53a117a4a5c29da892962332ff1605990e17a/drivers/input/touchscreen/edt-ft5x06.c)
 
 ```sh
-CROSS_COMPILE=aarch64-linux-gnu- ./build-package.sh "$KERNEL_HEADERS" "$SOURCE_DIR" "$OUTPUT_DIR"
+CROSS_COMPILE=aarch64-linux-gnu- ./build-package.sh "$KERNEL_HEADERS" "$SOURCE_DIR" "$OUTPUT_DIR" "$TARGET_BOOT_CONFIG"
 ```
+
+Use the target image's `/boot/config-6.6.98-vendor-sun60iw2` as the last
+argument. For a cross-build, prepare host kbuild tools separately and keep
+the original generated configuration from the matching ARM64 headers.
+The builder checks enabled options against the target before and after kbuild.
 
 Install the resulting ARM64 package alongside the configurator. It installs the
 DTBO and modules for that kernel release and updates the module index. Selecting
 the profile is a separate action. On the physical rig verify cold boot, image
 stability, brightness through Linux backlight, touch coordinates at all four
 corners, and recovery after blanking or suspend.
+
+Run `tests/hardware/waveshare-16239-modules/run.sh KERNEL_IMAGE MODULE_DIRECTORY`
+to load and unload both packaged modules in a 384 MiB offline QEMU guest.
+Set `QEMU` to the qemu-system-aarch64 executable when it is outside PATH.
