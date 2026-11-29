@@ -1,0 +1,30 @@
+Orange Pi Zero 2W (H618), USBR01, 2026-11-29
+armbian-config-zero2w_0.1~git1473.c1d89517_all.deb
+Package SHA256 40906d8d3b046d8b123b82bf55bc623278ba25ec17e2b0d955950317d634183c
+Configurator c1d895174fecd41cb7c25bde468b2a2bcab0f2e7
+Stock Armbian Linux 26.11.0-trunk.108 / 6.18.57-current-sunxi64
+Kernel Image SHA256 8a1a6efaf6bb72da026eaf3fa807b3b58dc23dfc26f833146f7519930ffa4794
+QEMU virt TCG, 1 Cortex-A53, 384 MiB, no physical USB passthrough or external NIC.
+The guest ran the module from the unpacked DEB and used the production configfs helper. Both ends used Linux kernel class drivers; only the USB bus/controller was modeled (dummy_hcd). Host port power was disabled and re-enabled. Bindings, descriptor classes/subclasses, bidirectional payloads and changed host device numbers were checked on every active profile. Calling set for an already bound profile kept its device number.
+ACM uses raw binary data. Ethernet uses UDP between separate Linux network namespaces, with test-only 192.0.2.1/30 and 192.0.2.2/30. Host and gadget MACs were stable over reconnects and switches. Interface names such as usb1 inside the guest are netdev names.
+An independent ACM gadget on dummy_udc.0 kept its binding, device number and bidirectional serial exchange. Only dummy_udc.1 had USB0's DT identity. A foreign gadget at the reserved name or on the target UDC was not displaced. USB1 host hardware, modem, live SD and RF were never accessed.
+A read-only config mount caused a real save failure after rebind. The previous ACM+NCM profile re-enumerated and passed both exchanges. After dropping the volatile gadget and ownership state, the packaged service ExecStart restored the saved profile. Off removed the selection and the managed configfs tree; repeated off succeeded. The udev rule and unit were verified separately. Real UDC add at board boot and electrical cable/VBUS behavior are hardware checks.
+
+PASS acm: cdc_acm 513 bytes each way before and after hub port reconnect; devnum 3 -> 4
+PASS ecm: cdc_ether UDP host->gadget 1184 / gadget->host 1186 bytes before and after hub port reconnect; devnum 5 -> 6
+PASS ncm: cdc_ncm UDP host->gadget 1184 / gadget->host 1186 bytes before and after hub port reconnect; devnum 7 -> 8
+PASS acm+ecm: cdc_acm 513 bytes each way, cdc_ether UDP host->gadget 1184 / gadget->host 1186 bytes before and after hub port reconnect; devnum 9 -> 10
+PASS acm+ncm: cdc_acm 513 bytes each way, cdc_ncm UDP host->gadget 1184 / gadget->host 1186 bytes before and after hub port reconnect; devnum 11 -> 12
+PASS busy USB0 refused, failed switch rolled back, saved restore/off, unrelated UDC retained enumeration and ACM exchange
+PASS-USB0-GADGET
+
+Terminal QA: real dialog in a PTY, packaged menus, recording helper.
+PASS packaged native dialog selection off
+PASS packaged native dialog selection acm
+PASS packaged native dialog selection ecm
+PASS packaged native dialog selection ncm
+PASS packaged native dialog selection acm+ecm
+PASS packaged native dialog selection acm+ncm
+
+PASS 20 USB role/function Bats cases and 3 Zero 2W controller/resolver tests.
+PASS packaged udevadm verify and systemd-analyze verify (no service activation on host).

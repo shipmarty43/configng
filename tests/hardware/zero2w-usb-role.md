@@ -47,7 +47,9 @@ via the packaged service command after discarding volatile gadget state.
 Build dummy_hcd against the matching ARM64 kernel headers with
 `usb0-gadget/build-dummy.sh KERNEL_SOURCE PREPARED_HEADERS NEW_BUILD_DIRECTORY`.
 Run `usb0-gadget/run.sh KERNEL_DEB QA_DUMMY_MODULE PYTHON_BUSYBOX_INITRAMFS CONFIG_DEB NEW_WORKDIR`.
-The dummy module belongs only in this guest.
+The dummy module belongs only in this guest. The [Zero 2W acceptance record](evidence/zero2w-usb0-cdc-2026-11-29.txt) includes the tested package, kernel and results.
+The optional terminal test uses real dialog and a recording helper: run
+`python3 usb0-gadget/menu-pty.py EXTRACTED_CONFIG_LIB_DIRECTORY` with pexpect installed.
 
 ## Local validation
 

@@ -220,12 +220,15 @@ def main():
             transfers.append(f"{CLASSES[kind][1]} UDP host->gadget 1184 / gadget->host 1186 bytes")
         print(f"PASS {profile}: {', '.join(transfers)} before and after hub port reconnect; devnum {first} -> {second}",flush=True)
     # Force a real persistence failure after binding and verify rollback.
+    previous_number = second
     command("mount","--bind",str(SAVE.parent),str(SAVE.parent))
     try:
         command("mount","-o","remount,bind,ro",str(SAVE.parent))
         failed = subprocess.run([API,"function","ecm"],capture_output=True,text=True)
-        assert failed.returncode and SAVE.read_text().strip()=="acm+ncm",failed
-        check("acm+ncm")
+        assert failed.returncode and "Read-only file system" in failed.stderr, failed
+        assert SAVE.read_text().strip()=="acm+ncm"
+        rebound, _ = check("acm+ncm")
+        assert rebound != previous_number
     finally:
         command("umount",str(SAVE.parent))
     # Remove live state just as a reboot does, then invoke the service entry point.

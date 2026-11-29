@@ -20,6 +20,9 @@ on:
   pull_request:
     paths:
       - 'tools/modules/**'
+      - 'share/armbian-config/usb0_gadget.py'
+      - 'tests/hardware/usb0-gadget/**'
+      - 'hardware/usb0-gadget/**'
       - 'tests/bats/**'
       - '.github/workflows/controls-bats.yml'
 permissions:
