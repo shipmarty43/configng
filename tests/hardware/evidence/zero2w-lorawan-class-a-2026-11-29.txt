@@ -1,0 +1,43 @@
+Orange Pi Zero 2W · EU433 LoRaWAN 1.0.4 Class A · 2026-11-29
+Two independent sessions per architecture, fresh temporary identity state and ephemeral AppKey per session.
+Production opi-lorawan CLI: provision and read-only status. Node: shared production startup, MAC/exchange loop and atomic Store. The non-installed test executable uses the real RadioLib SX1262 driver over a virtual SPI/IRQ clock. A separate Python process holds the test network server and exchanges bytes through pipes.
+Each server independently verified a JoinRequest and all ConfirmedDataUp MICs, derived both session keys, decrypted FPort 10 application data and sent encrypted downlinks. The node reported their expected contents, port, window and ACK flag. RX2 cases also required an empty RX1 on the uplink channel. All listed times are virtual.
+After FCntUp=1 and FCntDown=1 the first node process exited cleanly following its durable save. The service CLI recognized a saved session without changing its file. A new process using the same directory restored DevAddr 0x26000042, counters 1/1 and next DevNonce 1. The same server accepted FCntUp=2 and returned FCntDown=2 under the original session keys, with no second JoinRequest. The final 3/3 control carried application data without an ACK.
+Native test server: Python 3.13.13, cryptography 50.0.0.
+RadioLib commit 3b1d917bbacba0062dd7064c1157893ef9c6384e
+qemu-aarch64 version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.3) (ARM64 userspace)
+ARM64 production CLI SHA-256 26a0c1e5e1f0eec90a8f5b700db211db400603cce9f0257f9f39f2d66e7df768
+ARM64 SX1262 twin node SHA-256 4c9bfeb9922360e23dfccdae7c011bff96d41c3474d3efcbe23af3c41a4b2926
+PASS native CTest 5/5; configurator Bats 8/8.
+PASS native strace of final session suite: no accesses to SPI, GPIO, I2C, rfkill or /dev/mem and no AF_INET, AF_INET6 or AF_PACKET sockets.
+PASS x86-64 and ARM64/QEMU protocol transcripts matched. Physical gateway interop, RF and board timing remain outside this run.
+
+OTAA JoinRequest MIC OK, DevNonce=0; JoinAccept in RX1
+  RX1: opens +4994.34 ms, 433.575 MHz SF9/BW125, RxDone
+ConfirmedDataUp FCntUp=0, MIC and payload OK; FCntDown=0, ACK=1
+  RX1: opens +993.32 ms, 433.175 MHz SF9/BW125, RxDone
+ConfirmedDataUp FCntUp=1, MIC and payload OK; FCntDown=1, ACK=1
+  RX1: opens +993.32 ms, 433.575 MHz SF9/BW125, RxTimeout
+  RX2: opens +1994.09 ms, 434.665 MHz SF12/BW125, RxDone
+Restart: session restored from disk; last FCntUp/FCntDown=1/1, next DevNonce=1
+ConfirmedDataUp FCntUp=2, MIC and payload OK; FCntDown=2, ACK=1
+  RX1: opens +993.32 ms, 433.375 MHz SF9/BW125, RxTimeout
+  RX2: opens +1994.09 ms, 434.665 MHz SF12/BW125, RxDone
+ConfirmedDataUp FCntUp=3, MIC and payload OK; FCntDown=3, ACK=0
+  RX1: opens +994.32 ms, 433.175 MHz SF9/BW125, RxDone
+PASS EU433 Class A: one authenticated OTAA, confirmed uplinks and RX1/RX2, clean restart, ACK=0 control
+OTAA JoinRequest MIC OK, DevNonce=0; JoinAccept in RX2
+  RX1: opens +4994.34 ms, 433.575 MHz SF9/BW125, RxTimeout
+  RX2: opens +5994.11 ms, 434.665 MHz SF12/BW125, RxDone
+ConfirmedDataUp FCntUp=0, MIC and payload OK; FCntDown=0, ACK=1
+  RX1: opens +993.32 ms, 433.175 MHz SF9/BW125, RxDone
+ConfirmedDataUp FCntUp=1, MIC and payload OK; FCntDown=1, ACK=1
+  RX1: opens +994.32 ms, 433.575 MHz SF9/BW125, RxTimeout
+  RX2: opens +1994.09 ms, 434.665 MHz SF12/BW125, RxDone
+Restart: session restored from disk; last FCntUp/FCntDown=1/1, next DevNonce=1
+ConfirmedDataUp FCntUp=2, MIC and payload OK; FCntDown=2, ACK=1
+  RX1: opens +993.32 ms, 433.375 MHz SF9/BW125, RxTimeout
+  RX2: opens +1994.09 ms, 434.665 MHz SF12/BW125, RxDone
+ConfirmedDataUp FCntUp=3, MIC and payload OK; FCntDown=3, ACK=0
+  RX1: opens +994.32 ms, 433.175 MHz SF9/BW125, RxDone
+PASS EU433 Class A: one authenticated OTAA, confirmed uplinks and RX1/RX2, clean restart, ACK=0 control

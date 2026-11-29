@@ -2,7 +2,7 @@
 #include "hal.hpp"
 #include "radio_lock.hpp"
 #include <optional>
-#include "node.hpp"
+#include "class_a.hpp"
 #include <iostream>
 #include <ctime>
 
@@ -15,10 +15,6 @@ uint64_t now() {
 void waitUntil(uint64_t t) {
     while(!lw::stopping && now()<t) std::this_thread::sleep_for(std::chrono::seconds(1));
 }
-struct Standby {
-    SX1262& radio;
-    ~Standby() { try { radio.standby(); } catch(...) {} }
-};
 }
 int main(int argc,char** argv) {
     try {
@@ -40,8 +36,7 @@ int main(int argc,char** argv) {
         lw::Hal hal(c.spi); Module module(&hal,RADIOLIB_NC,36,12,38); SX1262 radio(&module); lw::Node node(&radio);
         node.credentials(c);
         if(action=="status") {
-            auto s=store.load(c.identity);
-            node.restore(s);
+            auto s=lw::loadSession(node,c,store);
             std::cout<<"State valid; saved_session="<<!s.session.empty()<<" next_operation_not_before="<<s.readyAt
                      <<"; connectivity not probed\n"; return 0;
         }
@@ -51,54 +46,14 @@ int main(int argc,char** argv) {
             std::cout<<"Fresh identity state provisioned; no hardware accessed\n"; return 0;
         }
         lw::require(c.enabled && c.verified,"Enable only after verifying HAT revision, SPI route, kernel CS and RF switch");
-        auto state=store.load(c.identity); node.restore(state);
+        auto state=lw::loadSession(node,c,store);
         owner.emplace();
         signal(SIGINT,[](int){lw::stopping=1;}); signal(SIGTERM,[](int){lw::stopping=1;});
         waitUntil(state.readyAt); if(lw::stopping) return 0;
-        // Waveshare crystal profile: never apply another module's TCXO voltage.
-        radio.tcxoVoltage=0;
-        ConfigLoRa_t rf; rf.frequency=433.175; rf.power=10;
-        lw::require(radio.begin(rf)==RADIOLIB_ERR_NONE,"SX1262 initialization failed");
-        Standby cleanup{radio};
-        lw::require(radio.setDio2AsRfSwitch(true)==RADIOLIB_ERR_NONE,"DIO2 RF switch failed");
-        lw::configureSwitch(module);
-        node.setDutyCycle(true); node.setADR(true);
-        if(node.pending()) {
-            lw::require(node.activateOTAA()==RADIOLIB_LORAWAN_SESSION_RESTORED,"Session resume failed");
-            std::cout<<"session_restored\n"<<std::flush;
-        }
-        while(!lw::stopping) {
-            waitUntil(state.readyAt); if(lw::stopping) break;
-            // Durable write-ahead barrier. No previous session survives a crash
-            // during RF exchange. A join also reserves its nonce before any TX.
-            state.session.clear(); state.readyAt=now()+3600;
-            int result=0;
-            node.rejoinIfCounterExhausted();
-            if(!node.isActivated()) {
-                auto floor=static_cast<uint16_t>(node.nextNonce()+1);
-                state.nonces=node.reserveJoin(); store.save(state);
-                result=node.activateOTAA();
-                node.commitNonceFloor(floor);
-                std::cout<<"join_result="<<result<<"\n"<<std::flush;
-            } else {
-                state.nonces=node.nonces(); store.save(state);
-                std::array<uint8_t,RADIOLIB_LORAWAN_MAX_PAYLOAD_SIZE+1> down{}; size_t count=0;
-                LoRaWANEvent_t upEvent{},downEvent{};
-                result=node.sendReceive(c.payload.data(),c.payload.size(),c.port,down.data(),&count,c.confirmed,&upEvent,&downEvent);
-                lw::require(count<=down.size(),"Downlink exceeded receive buffer");
-                std::cout<<"uplink_result="<<result<<" ack="<<downEvent.confirming<<" downlink_bytes="<<count;
-                if(result>0) std::cout<<" downlink_port="<<unsigned(downEvent.fPort)<<" downlink_hex="<<lw::hex(lw::Bytes(down.begin(),down.begin()+count));
-                std::cout<<"\n"<<std::flush;
-            }
-            bool success=result>=0 || result==RADIOLIB_LORAWAN_NEW_SESSION || result==RADIOLIB_LORAWAN_SESSION_RESTORED;
-            // A failed transmit can be ambiguous; never retry an old frame
-            // counter in that session, even without a process restart.
-            if(!success) node.clearSession();
-            state.nonces=node.nonces();
-            if(node.isActivated() && success) state.session=node.session();
-            state.readyAt=now()+(success?std::max<uint64_t>(c.interval,(node.timeUntilUplink()+999)/1000):3600);
-            store.save(state);
-        }
+        lw::runClassA(radio,module,node,c,store,state,now,[](uint64_t deadline) {
+            waitUntil(deadline);
+            return !lw::stopping;
+        });
         return 0;
     } catch(const std::exception& e) {
         std::cerr<<"opi-lorawan: "<<e.what()<<"\n"; return 1;

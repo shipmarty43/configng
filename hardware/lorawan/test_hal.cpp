@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hal.hpp"
+#include "class_a.hpp"
 #include "radio_lock.hpp"
 #include <iostream>
 

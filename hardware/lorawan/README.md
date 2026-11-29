@@ -1,9 +1,8 @@
-# Experimental Zero 2W LoRaWAN node
+# Zero 2W LoRaWAN Class A node
 
 Software implementation for the Waveshare **SPI SX1262 433 MHz/GNSS HAT**,
 Orange Pi Zero 2W and the H618 WiringPi fork. **Not yet tested on the board or
-against a gateway.** The board was powered off during this implementation.
-This is an end-device service, not a LoRaWAN gateway or network server.
+against a gateway.** The offline Class A acceptance test exercises the end-device service loop against a separate test server.
 
 ## Implemented contract
 
@@ -35,7 +34,7 @@ and [WiringPi H618 revision 3994de5](https://github.com/shipmarty43/WiringPi/tre
 The build rejects a different or dirty RadioLib tree because nonce
 reservation depends on its protected state layout. There are no build-time
 downloads. Use a C++20 compiler, CMake, Git, OpenSSL development headers, and
-Python 3 for CLI tests. On Debian/Ubuntu the general build prerequisites are
+Python 3.10+ with `cryptography` for the test server (`python3-cryptography` on Debian/Ubuntu). On Debian/Ubuntu the general build prerequisites are
 `build-essential cmake git libssl-dev python3`; build/install the specified
 WiringPi fork separately and run its installation's library-cache update.
 
@@ -164,8 +163,8 @@ the conservative recovery record. Stop attempts standby and releases owned pins.
 
 ## Validation and remaining acceptance
 
-Host tests exercise real RadioLib nonce/session serialization with synthetic
-state (not a simulated successful join), failed restore, nonce exhaustion,
+The persistence unit tests exercise real RadioLib serialization with synthetic
+state, failed restore, nonce exhaustion,
 identity mismatch, file integrity, exclusive state ownership, atomic replacement,
 child-process exit, permissions and symlink rejection. CLI tests cover checking,
 provisioning, disabled-run refusal and rejection of existing/corrupt state.
@@ -174,6 +173,37 @@ failures, edge dispatch, cancellation and per-line cleanup; they do not exercise
 kernel ioctls or physical timing.
 The Bats tests in `tests/bats/lorawan.bats` check configurator service dispatch
 and conflict refusal using mocks. A running service does not prove connectivity.
+
+### Full no-radio Class A session
+
+```sh
+ctest --test-dir /tmp/opi-lorawan-build -V -R '^class-a-session$'
+```
+
+The production CLI provisions a fresh private identity state and checks its
+saved session. The test node runs the same SX1262 startup, RadioLib MAC,
+nonce reservation, session restore and durable exchange loop as the service.
+A test-only HAL exchanges virtual SPI bytes, DIO1 interrupts and clock ticks
+with a RAM-backed transceiver. The Python test server runs outside the node
+process. It validates JoinEUI, DevEUI and MIC, derives its own NwkSKey and
+AppSKey from the OTAA request, verifies/decrypts each ConfirmedDataUp and
+constructs authenticated, encrypted application downlinks. Only pipes carry
+frames. The fixture generates temporary test credentials and requires no gateway or radio hardware.
+
+Two fresh sessions exercise JoinAccept in RX1 and RX2. Each uses 1000/2000 ms
+data windows and 5000/6000 ms join windows. The server schedules from the end
+of the uplink; the modeled receiver must be listening at the scheduled instant
+on the matching frequency, SF and bandwidth. Tests check RxTimeout in an empty
+RX1 before a scheduled RX2 delivery. Three acknowledged application uplinks
+are followed by a fourth receiving valid application data with the ACK bit
+clear. The service must report both the received payload and its actual ACK
+status. Delays are virtual and do not measure Linux scheduling on a board.
+
+After the first two data exchanges the node process exits, leaving the
+server's session alive. A new node process loads the same store and verifies
+the address, next DevNonce and both traffic counters. The server independently
+checks the next on-wire FCntUp and the node decrypts its next FCntDown.
+[Test server](tests/class_a_server.py) · [LoRaWAN L2 1.0.4](https://resources.lora-alliance.org/getting-started-with-lorawan/ts001-1-0-4-lorawan-l2-1-0-4-specification) · [EU433 regional parameters](https://read.uberflip.com/i/1540208-rp002-1-0-5-lorawan-regional-parameters/24) · [Acceptance record](../../tests/hardware/evidence/zero2w-lorawan-class-a-2026-11-29.txt)
 
 Still required on hardware: SPI/reset/BUSY/IRQ/RF-switch verification, OTAA join
 against a real EU433 gateway/server, RX1/RX2 and confirmed acknowledgments,

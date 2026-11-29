@@ -120,6 +120,4 @@ public:
     }
     void spiEnd() override { if(spi>=0) close(spi); spi=-1; }
 };
-// Waveshare's external switch is HIGH for RX, LOW for TX and idle.
-inline void configureSwitch(Module& module) { module.setRfSwitchPins(31, RADIOLIB_NC); }
 }
