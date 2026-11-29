@@ -1,9 +1,42 @@
-# Orange Pi Zero 2W backlog
+# Хвосты проекта Orange Pi Zero 2W и Zero 3W
 
-Stable numbering from the last numbered task list in the project conversation.
-Updated 2026-11-28. Earlier lists used different numbering; use these names with
-numbers when discussing work. Browser checkpoint: `9d0a7ede` on
-`codex/display-controls`; its remaining limitations are retained separately.
+Состояние на **29 ноября 2026 года**. Все **6 из 6** задач последнего плана закрыты в согласованном объёме без платы и эфира. У переходника результатом была таблица соединений; у программных задач — испытания с записанными результатами.
+
+## Шесть завершённых задач
+
+| № | Плата и задача | Что проверено |
+|---|---|---|
+| 1 | Zero 3W · дисплей Waveshare 16239 | Оба драйвера привязались к модели TWI12. Записи яркости дошли до регистра 0x86, evdev выдал нажатие, движение и отпускание. [Протокол](evidence/zero3w-waveshare-kit-2026-11-29.json) |
+| 2 | Zero 3W · офлайн-комплект Trixie | На чистом образе прошли установка, обновление LCD-пакета с `-2` до `-3`, удаление активного профиля, повторная установка, purge и загрузка штатного ядра. SPI3 и сохранённые частоты I²C2/I²C3 пережили удаление LCD. [Состав комплекта и три загрузки](evidence/zero3w-waveshare-kit-2026-11-29.json) |
+| 3 | Zero 3W · переходник LCD 30P → DSI 15P | Сверены все контакты, полярность DSI, питание, TWI12 и ориентация шлейфа для Waveshare Rev2.2. Зафиксированы питание панели от стабилизатора 5 → 3,3 В и преобразование уровней I²C 1,8 ↔ 3,3 В. [Таблица соединений](../../hardware/waveshare-16239/adapter-pinout.md) |
+| 4 | Zero 2W · Python GPIO | CC1101, nRF24 и PN532 переведены на `wiringpi-zero2w`. В ARM64 QEMU проверены занятые линии, ошибки инициализации, освобождение после закрытия и повторный захват другим клиентом. [Протокол](evidence/zero2w-driver-gpio-2026-11-29.txt) |
+| 5 | Zero 2W · LoRaWAN Class A | Узел прошёл OTAA с независимым тестовым сервером, получил подтверждения в RX1 и RX2. После перезапуска процесс восстановил счётчики 1/1, следующий обмен прошёл с 2/2 под теми же ключами. [Протокол EU433](evidence/zero2w-lorawan-class-a-2026-11-29.txt) |
+| 6 | Zero 2W · USB0 в режиме устройства | ACM, ECM, NCM, ACM+ECM и ACM+NCM прошли обнаружение, двусторонний обмен и повторную нумерацию после переподключения. Чужой gadget сохранил соединение. [Протокол USBR01](evidence/zero2w-usb0-cdc-2026-11-29.txt) |
+
+## Что ещё можно сделать без плат и эфира
+
+Это следующий объём работ. Первым стоит заняться комплектом Zero 2W: он позволит повторить установку нового USB0 одной командой на чистой системе.
+
+| Плата | Следующая задача | Критерий готовности без железа |
+|---|---|---|
+| **Zero 2W** | Обновить общий офлайн-комплект Resolute. В проверенном архиве конфигуратор `git1445`, USB0 выпущен отдельным DEB `git1473`. | Пройти установку комплекта, обновление и возврат ядра на копии чистого образа. Отдельно проверить, что после холодной загрузки гостя событие UDC запускает systemd-службу и поднимает сохранённый профиль. В протоколе USB0 уже проверен вызов команды службы после удаления временного состояния. [Состав старого комплекта](evidence/header-kits-2026-11-28.json) · [Проверка USB0](evidence/zero2w-usb0-cdc-2026-11-29.txt) |
+| **Zero 2W** | Расширить сквозной тест LoRaWAN на потерю ответа и аварийный останов процесса во время обмена. | На том же двойнике пропустить оба окна, завершить процесс после записи резерва и проверить следующий сеанс по кадрам сервера. Проверить отсутствие повторного использования DevNonce и счётчиков в прежней сессии. Базовые тесты хранилища и штатный перезапуск уже пройдены. [Границы испытаний](../../hardware/lorawan/README.md) |
+| **Zero 2W, расширение интерфейса** | При необходимости вынести выбор профиля USB0 из проверенного TUI в Web UI. | Читать текущий профиль и состояние UDC через ту же логику, проверить права на изменение и переподключение в Chromium на двойнике. [Действующие команды USBR01](../../tools/include/markdown/USBR01-footer.md) |
+| **Zero 3W** | Подготовить профиль DFR0528 для TWI0 на физических 3/5 и включить его в менеджер оверлеев A733. | На DTB Trixie проверить адрес 0x10, конфликт с другим владельцем выводов и откат. На модели I²C получить процент и напряжение через `power_supply` и UPower. Поддержка DFR0528 на **Zero 2W уже принята**. [Карта переноса](zero3w-port.md) · [Драйвер DFR0528](../../hardware/dfrobot-ups/README.md) |
+| **Zero 3W** | Подготовить профиль шилда SX1262/L76K для A733. У шилда CS на физическом 40, штатные CS0/CS1 контроллера SPI3 выведены на 24/26. UART0 на 8/10 используется для отладки. | На двойнике выбрать единственного владельца CS, проверить конфликты, GPIO BUSY/DIO1 и освобождение Linux-консоли перед передачей порта gpsd. Сохранить и отменить профиль без радиопередачи. [Распиновка шилда и отличия плат](zero3w-port.md) |
+| **Zero 3W, если планируется изготовление** | Выполнить схему и разводку переходника Waveshare в KiCad. | Сверить список цепей со сверенной таблицей 30P/15P, проверить посадочные места, питание и согласователь уровней, прогнать ERC/DRC. Это отдельная конструкторская задача после пункта 3. [Исходная таблица](../../hardware/waveshare-16239/adapter-pinout.md) |
+| **Обе платы** | Подготовить единый релиз форков и регрессионный прогон. | Зафиксировать совместимые ревизии configng, armbian-gui и WiringPi; последовательно запустить быстрые тесты и испытания на двух ARM64-образах. Опубликовать матрицу версий, контрольные суммы и команды восстановления. [Предыдущая совместная приёмка](header-software-2026-11-28.md) |
+
+## Что требует физического стенда
+
+| Плата | Можно проверить на железе без передачи в эфир | Где нужен внешний сигнал или эфир |
+|---|---|---|
+| **Zero 2W / H618** | **CVBS** через плату расширения и EasyCAP: записать PAL и NTSC, проверить цвет и возврат HDMI. **USB0**: проверить питание от UPS, VBUS, кабель, обе роли и переподключение к отдельному хосту. **Гребёнка**: проверить разводку трёх CS, идентификацию CC1101, чтение регистров nRF24 и версии прошивки PN532 по шине, снять SCLK/SCL/UART, PWM и парные сигналы с подходящей полосой измерения. **Графика**: сохранение нестандартного HDMI-профиля после перезагрузки, переключение DM, длительное H.264-воспроизведение после прогрева, A/V-синхронизация, CMA, вычисления Vulkan с плавающей точкой и игры под нагрузкой. Целочисленный Vulkan compute уже прошёл на плате. Аппаратный энкодер остаётся непроверенным; сборка Chromium с исправлением BT.709 отложена. [CVBS](zero2w-cvbs.md) · [USB](zero2w-usb-role.md) · [Дисплей и PWM](zero2w-controls-2026-10-27.md) · [Видео](zero2w-browser-direct-2026-10-27.md) | **Только приём:** спутниковый fix, переключение L76K ↔ GNSS модема. NMEA от L76K на ttyS0 уже получена. **Радиообмен:** реальный EU433-шлюз для LoRaWAN, радиопиры Meshtastic и Reticulum/RNode. SIM7600G-H/Kyivstar: регистрация, данные и восстановление связи по отдельному согласованию. [GNSS](zero2w-console-tty.md) · [Радиомодули](zero2w-radio-board-2026-11-20.md) · [Модем](zero2w-modem.md) |
+| **Zero 3W / A733** | Сверить ревизию платы и живой DT. **Waveshare**: прозвонить изготовленный переходник, проверить 3,3 В на 14/15 и уровни TWI12, затем изображение, яркость, углы сенсора и выход из сна. **Гребёнка**: измерить напряжения банков, частоты, UART RTS/CTS, PWM и работу вентилятора. После переноса DFR0528 проверить питание под нагрузкой. Для PowerVR, HDMI, видеокодеков и рабочего стола нужны плата и совместимый образ. На живом DT проверить, что после возврата со SPI3 вывод 24 снова обслуживает камеру, а I²C2/I²C3 сохранили свои частоты. Штатный CVBS оставлен за Zero 2W. [Переходник](../../hardware/waveshare-16239/adapter-pinout.md) · [Аудит контактов](pin-manual-audit.md) · [План A733](zero3w-port.md) | После проверки электрической совместимости шилда и маршрута CS — спутниковый fix L76K и обмен с радиопиром или шлюзом. Результаты SX1262 на H618 относятся к Zero 2W. [Различия HAT на двух платах](zero3w-port.md) |
+
+## Исходные номера задач проекта (1–13)
+
+Ниже сохранена прежняя нумерация проекта и ссылки на протоколы. В частности, исходный №6 относится к WiringPi; пункт 6 последней шестёрки относится к USB0.
 
 Item 5 includes [two-way signed LXMF delivery over the SX1262 twin](../../hardware/reticulum-sx1262/README.md#bidirectional-lxmf-on-the-sx1262-twin)
 and [delivery through a third SX1262 twin acting as a Reticulum transport node](../../hardware/reticulum-sx1262/README.md#three-node-reticulum-route).
@@ -23,11 +56,10 @@ The board's Reticulum profile remains receive-only.
 | 10 | Web UI and release | Authenticated web viewer and TUI telemetry share OS readings and observed loader state. Matched offline kits passed installation and rollback on both board images. Device measurements, physical peripheral qualification and release-branch consolidation remain |
 | 11 | USB host/device | [USB0 role and CDC functions](zero2w-usb-role.md) implemented. ACM, ECM, NCM and both serial/network combinations passed host enumeration, traffic and reconnect on the ARM64 USB bus twin. UPS/VBUS/cabling and real host interoperability remain |
 | 12 | Mobile modem | [MM/NM profile controls](zero2w-modem.md) and [GNSS capability discovery](../../hardware/gnss/README.md) implemented. For SIM7600G-H / Kyivstar, verify USB composition, SIM, routes/DNS, reconnection, autoconnect on USB1 and GNSS on hardware when modem trials resume. |
-| 13 | Orange Pi Zero 3W / A733 port | [SoC manuals, board schematics, header comparison and ordered port tasks](zero3w-port.md). Schematic-level assessment complete. The A733 header backend, bus overlays, PWM002 and fan settings are implemented and tested offline. Board and HAT acceptance is pending. |
+| 13 | Orange Pi Zero 3W / A733 port | [SoC manuals, board schematics, header comparison and ordered port tasks](zero3w-port.md). Schematic-level assessment complete. A733 header routes, PWM/fan settings, the Waveshare display twin and clean Trixie kit lifecycle passed offline. Physical board and HAT acceptance is pending. |
 
-Current accepted wiring: physical **32 ↔ 29 through 1 kOhm**, with stock
-`pwm1-pi11`. Older 37 ↔ 29 tests must not be rerun on this connection. FT232H is
-not attached. Hardware encoding is not demonstrated by the tested decoder stack.
+Last recorded PWM loopback setup: physical **32 ↔ 29 through 1 kOhm**, with stock
+`pwm1-pi11`. Recheck actual wiring before the next run. No FT232H capture has been recorded. Hardware encoding is not demonstrated by the tested decoder stack.
 
 Follow evidence in [the hardware index](README.md) and
 [the controls follow-up](zero2w-controls-2026-10-27.md). A successful API unit test,

@@ -3,6 +3,8 @@
 2026-11-19. Target: **Orange Pi Zero 3W**. Baseline: Orange Pi Zero 2W (H618).
 This is a schematic, source and host-test review. No Zero 3W hardware has been qualified.
 
+Актуальные [завершённые задачи и хвосты по обеим платам](zero2w-backlog.md) включают приёмку комплекта Trixie и дисплея от 29 ноября. Оценка и порядок работ ниже относятся к срезу от 19 ноября.
+
 ## Offline reference library
 
 The project workspace holds the original PDFs in `reference-docs/` alongside the
@@ -68,7 +70,7 @@ SPI and I²C access through the kernel interfaces.
 
 Chip specifications: [H618](https://www.allwinnertech.com/index.php?a=index&c=product&id=89) · [A733](https://www.allwinnertech.com/index.php?a=index&c=product&id=139).
 
-## Project check and task order
+## Project check and task order (2026-11-19 snapshot)
 
 Inspected configng ee3b89bf, WiringPi f627770 and armbian-gui caa06d8 on
 2026-11-19. The fork's target-specific code is in `wiringPiH618.c`,

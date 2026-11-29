@@ -47,7 +47,7 @@ and the separately confirmed manual YouTube playback.
 
 The [controls follow-up](zero2w-controls-2026-10-27.md) tracks work on backlog
 **6 (WiringPi API)** and **7 (armbian-config)**. These stable numbers refer to the
-[last numbered backlog](zero2w-backlog.md), not row numbers in the table below.
+[current Zero 2W / Zero 3W backlog, six-task closure and original task IDs](zero2w-backlog.md), not row numbers in the table below.
 
 The [DFR0528 overlay-manager follow-up](zero2w-ups-overlay-manager.md) adds a
 UPS submenu, driver/I2C checks and validated next-boot enable/disable controls.
@@ -62,8 +62,7 @@ The [console selector and L76K board test](zero2w-console-tty.md) covers
 the reboot onto `tty1`, release of UART0 and reception of NMEA on the shield.
 
 The [LoRaWAN software checkpoint](../../hardware/lorawan/README.md) adds an
-optional EU433 Class A node service and configurator controls. Host tests cover
-configuration and persistence; no board/gateway exchange has been performed.
+optional EU433 Class A node service and configurator controls. The [Class A twin](evidence/zero2w-lorawan-class-a-2026-11-29.txt) covers OTAA, RX1/RX2, ACKs and restart counters. Physical gateway acceptance remains.
 
 ## Integration boundaries and remaining acceptance
 
@@ -81,7 +80,7 @@ configuration and persistence; no board/gateway exchange has been performed.
 | Hardware encoding | No encoder exposed by tested stack; VA-API reports decode entrypoints | Separate kernel/userspace driver research; do not advertise hardware encoding |
 | CVBS | [DRM route, DE33 colour, stock-DTB and QEMU boot tests](../../hardware/cvbs/README.md) | Cold board boot, live probe and [physical PAL/NTSC capture](zero2w-cvbs.md) |
 | Mobile modem | [Modular MM/NM controls and local tests](zero2w-modem.md); board off; SIM7600G-H / Kyivstar identified | Qualify real APN/SIM, routing, DNS, reconnect and USB1 continuity |
-| USB host/device | [Boot-role module and local DT tests](zero2w-usb-role.md); no board trial yet | Qualify USB0 in both roles with UPS power and preserve USB1 modem/hub; add explicit gadget functions |
+| USB host/device | [USB0 boot roles and CDC functions](zero2w-usb-role.md); host detection, both data directions and reconnect passed on the ARM64 twin | Qualify USB0 in both roles with the real cable, UPS/VBUS and separate host |
 | FT232H | Not connected, no capture performed | Select/validate acquisition mode and bandwidth, then protocol captures |
 
 The tested kernel decoder advertises H.264/HEVC/VP8/MPEG-2, not VP9 or AV1.
