@@ -12,7 +12,7 @@ def field(deb, key):
     return subprocess.check_output(["dpkg-deb","-f",deb,key],text=True).strip()
 
 
-def assemble(kernel_kit, config, gpio, modules, out, wiringpi):
+def assemble(kernel_kit, config, gpio, modules, out, wiringpi, waveshare=None):
     stock, = (kernel_kit/"rollback").glob("*.deb")
     pwm, = (kernel_kit/"current").glob("*.deb")
     abi = field(pwm,"Armbian-Kernel-Version-Family")
@@ -46,6 +46,11 @@ def assemble(kernel_kit, config, gpio, modules, out, wiringpi):
         subprocess.run(["dpkg-deb","--root-owner-group","--threads-max=1","--build",root,kit/"support"/f"{helpers}_{version}_arm64.deb"],check=True)
         for src,folder in ((stock,"rollback"),(pwm,"current"),(config,"support"),(gpio,"support"),(wiringpi,"support")):
             shutil.copy2(src,kit/folder/src.name)
+        if waveshare:
+            if (board != "orangepizero3w" or abi != "6.6.98-vendor-sun60iw2" or
+                    field(waveshare,"Package") != "opi-zero3w-waveshare-16239" or field(waveshare,"Architecture") != "arm64"):
+                raise ValueError("Waveshare 16239 requires the matched Zero 3W ARM64 kit")
+            shutil.copy2(waveshare, kit/"support"/waveshare.name)
         shutil.copy2(Path(__file__).with_name("kit.sh"),kit/"apply.sh")
         (kit/"board.txt").write_text(f"{board} {name} {abi} {field(stock,'Version')} {field(pwm,'Version')}\n")
         lines=[]
@@ -62,6 +67,7 @@ if __name__=="__main__":
     for name in ("kernel_kit","config","gpio","out"):
         parser.add_argument(name,type=Path)
     parser.add_argument("--wiringpi",type=Path,required=True)
+    parser.add_argument("--waveshare",type=Path,help="Zero 3W panel companion DEB")
     parser.add_argument("modules",nargs="+",type=Path)
     a=parser.parse_args()
-    assemble(a.kernel_kit,a.config,a.gpio,a.modules,a.out,a.wiringpi)
+    assemble(a.kernel_kit,a.config,a.gpio,a.modules,a.out,a.wiringpi,a.waveshare)

@@ -1,0 +1,49 @@
+#!/bin/sh
+set -eu
+[ "$1" = remove ] || exit 0
+# dpkg has removed the DTBO. Drop its exact stock selector under the same
+# lock as BUS002. Upgrades keep the selection and the live driver untouched.
+if [ -f /boot/armbianEnv.txt ]; then
+    python3 -I - <<'PY'
+import fcntl
+import os
+import re
+import stat
+import tempfile
+from pathlib import Path
+
+env = Path("/boot/armbianEnv.txt")
+lock = os.open(str(env) + ".overlay.lock", os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+with os.fdopen(lock, "wb") as lockfile:
+    fcntl.flock(lockfile, fcntl.LOCK_EX)
+    with os.fdopen(os.open(env, os.O_RDONLY | os.O_NOFOLLOW), "rb") as src:
+        mode = os.fstat(src.fileno())
+        if not stat.S_ISREG(mode.st_mode):
+            raise SystemExit("Expected a regular Armbian boot environment")
+        old = src.read()
+    def deselect(match):
+        value = match[1]
+        names = value.split()
+        keep = [n for n in names if n not in (b"waveshare-16239", b"sun60i-a733-waveshare-16239")]
+        return match[0] if len(keep) == len(names) else b"overlays=" + b" ".join(keep)
+    new = re.sub(rb"^overlays=([^\r\n]*)", deselect, old, flags=re.M)
+    if new != old:
+        fd, name = tempfile.mkstemp(dir=env.parent, prefix=".waveshare-")
+        try:
+            with os.fdopen(fd, "wb") as dst:
+                os.fchown(dst.fileno(), mode.st_uid, mode.st_gid)
+                os.fchmod(dst.fileno(), stat.S_IMODE(mode.st_mode))
+                dst.write(new)
+                dst.flush()
+                os.fsync(dst.fileno())
+            os.replace(name, env)
+            directory = os.open(env.parent, os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        finally:
+            Path(name).unlink(missing_ok=True)
+PY
+fi
+if [ -d /lib/modules/6.6.98-vendor-sun60iw2/kernel ]; then depmod -a 6.6.98-vendor-sun60iw2; fi

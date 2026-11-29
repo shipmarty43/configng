@@ -42,7 +42,7 @@ mkdir -p "$src" "$pkg/DEBIAN" "$docs/src" "$output"
 cp "$sources/rpi-panel-attiny-regulator.c" "$sources/edt-ft5x06.c" "$src"
 cp "$src"/*.c "$docs/src"
 install -m644 /usr/share/common-licenses/GPL-2 "$docs/COPYING"
-cp "$here"/{input-polling.patch,sources.sha256,build-package.sh,README.md,sun60i-a733-waveshare-16239.dts} "$docs/src"
+cp "$here"/{input-polling.patch,sources.sha256,postrm,build-package.sh,README.md,sun60i-a733-waveshare-16239.dts} "$docs/src"
 patch -s -d "$src" -p1 < "$here/input-polling.patch"
 echo 'obj-m := rpi-panel-attiny-regulator.o edt-ft5x06.o' > "$src/Makefile"
 make -s -j2 -C "$headers" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE-}" M="$src" modules
@@ -58,10 +58,10 @@ done
 dtc -q -@ -I dts -O dtb -o "$overlays/sun60i-a733-waveshare-16239.dtbo" "$here/sun60i-a733-waveshare-16239.dts"
 cat > "$pkg/DEBIAN/control" <<'CONTROL'
 Package: opi-zero3w-waveshare-16239
-Version: 0.1+6.6.98-2
+Version: 0.1+6.6.98-3
 Architecture: arm64
 Maintainer: shipmarty43 <shipmarty43@users.noreply.github.com>
-Depends: kmod, linux-image-vendor-sun60iw2 (= 26.11.3) | linux-image-vendor-sun60iw2 (= 26.11.3+pwm002.1)
+Depends: kmod, python3-minimal, linux-image-vendor-sun60iw2 (= 26.11.3) | linux-image-vendor-sun60iw2 (= 26.11.3+pwm002.1)
 Description: Waveshare 16239 DSI1 and TWI12 profile for Orange Pi Zero 3W
  Includes the panel overlay, ATtiny backlight/regulator and polled EDT touchscreen.
 CONTROL
@@ -70,10 +70,6 @@ cat > "$pkg/DEBIAN/postinst" <<SCRIPT
 set -e
 if [ "\$1" = configure ]; then depmod -a '$release'; fi
 SCRIPT
-cat > "$pkg/DEBIAN/postrm" <<SCRIPT
-#!/bin/sh
-set -e
-if [ "\$1" = remove ] && [ -d '/lib/modules/$release/kernel' ]; then depmod -a '$release'; fi
-SCRIPT
+install -m755 "$here/postrm" "$pkg/DEBIAN/postrm"
 chmod 755 "$pkg/DEBIAN/postinst" "$pkg/DEBIAN/postrm"
 dpkg-deb --root-owner-group --threads-max=1 --build "$pkg" "$output"

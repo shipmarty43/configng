@@ -3,8 +3,9 @@
 This profile targets **SKU 16239**, the 800×480 Raspberry Pi DSI model, on the
 Armbian 6.6.98 vendor kernel. In **Шины и контакты → MIPI LCD**, preview
 the Waveshare profile, save and reboot. The same menu can disable it. The
-displayed status describes the loaded or pending DT. Disable the profile
-and boot that configuration before removing its companion package.
+displayed status describes the loaded or pending DT. An upgrade keeps the
+selection. Removing the companion package deselects its overlay for the next
+boot under the BUS002 boot lock. Other overlays and bus speeds are preserved.
 
 The board has a 30-pin FPC LCD connector. Waveshare supplies a Raspberry Pi
 15-pin ribbon for this display. Physical testing requires a verified adapter
