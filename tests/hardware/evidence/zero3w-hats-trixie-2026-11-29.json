@@ -1,0 +1,59 @@
+{
+  "date": "2026-11-29",
+  "board": "Orange Pi Zero 3W (A733)",
+  "source_commit": "60cd9cdd3141992589aad732adab493af00b002d",
+  "image": "Armbian_26.11.3_Orangepizero3w_trixie_vendor_6.6.98_minimal.img.xz",
+  "raw_image_sha256": "8d405be165fc648d41bc2a661a04c8a6372efc1c70b371dca1020efc6bf69596",
+  "kernel": "6.6.98-vendor-sun60iw2",
+  "vendor_dtb_sha256": "e39f18d3126471e733d4b317afac65aedd776567dd5ba3f44e4c27c38ded4f86",
+  "both_profiles_100khz_dtb_sha256": "50b6051a474d5a8ad6fc05ec2029819e54efead17870354e7774145a37636300",
+  "artifact": "zero3w-trixie-hats-arm64.tar",
+  "archive_bytes": 38584320,
+  "archive_sha256": "9ca7a404302822db1a9bff516475710a9b0d1e701902e4826969c8ced648e22f",
+  "packages": {
+    "armbian-config-zero2w_0.1~git1478.60cd9cdd_all.deb": "369c1b6340d2e3153699b80c459b9e5ac720c87355eb83b925c632cea1a1dcf6",
+    "opi-board-helpers-6.6.98-vendor-sun60iw2_0.1~git1478.60cd9cdd_arm64.deb": "934346cbc7ca2612104d233a74ee24e8d159bc7876e60e2b4f6c0c5574474b3a",
+    "opi-header-gpio-modules-6.6.98-vendor-sun60iw2_1.0-1_arm64.deb": "2fb1d13b1dc1047c77535ead49d2b87b3543bcc7a9a23e2c796a54301dfab13d",
+    "opi-zero3w-waveshare-16239_0.1+6.6.98-3_arm64.deb": "2c569142a7279dc1469d5b01dba770c1bf71beb26145883a4ff0967473d0ffd5",
+    "wiringpi-orange-gpio_3.20+opi.660.fc1a92b6_arm64.deb": "7e67366741f72bed4ada380f44be753370584955171e0278287d6ca34d392149"
+  },
+  "runtime": "systemd on a fresh QEMU COW root, 896 MiB / 2 vCPU, no NIC or host device passthrough",
+  "measurements": [
+    {
+      "capacity_percent": 51,
+      "voltage_now_uv": 3593750,
+      "upower_percentage": 51,
+      "upower_voltage_v": 3.59375
+    },
+    {
+      "capacity_percent": 73,
+      "voltage_now_uv": 4000000,
+      "upower_percentage": 73,
+      "upower_voltage_v": 4.0
+    }
+  ],
+  "results": [
+    "PASS installed configurator selected both routes and restored original boot configuration",
+    "OF=/sys/firmware/devicetree/base/soc@3000000/twi@2510000/ups@10",
+    "UPower client version 1.90.9",
+    "UPower daemon version 1.90.9",
+    "PASS 32 GetStatus replies 0x24; kernel owns CS40; all four BUSY/DIO1 input combinations",
+    "PASS PB7 idle high before and after transfers, active low in every transfer",
+    "PASS no Linux console on ttyS0 and getty masked before gpsd",
+    "PASS: PTY UART -> real gpsd -> timestamped Waveshare fix",
+    "exit=0"
+  ],
+  "dt_checks": [
+    "PASS shared TWI0 at 400 kHz, native CS pads retained, exclusive CS40, UART0 pins 8/10",
+    "PASS conflicting 0x10 client and foreign serial boot arguments rejected",
+    "PASS refused conflicts without writes, rollback and direct disable restore console and shared bus"
+  ],
+  "kernel_charge_status": "Unknown",
+  "gpio_inputs": "BUSY/DIO1 00, 01, 10, 11",
+  "unverified": [
+    "physical A733 TWI/SPI/UART electrical behaviour",
+    "U-Boot/debug bytes before Linux",
+    "real cell accuracy, SX1262 IRQ edges, antenna switch and RF",
+    "satellite acquisition"
+  ]
+}

@@ -76,4 +76,14 @@ _a733_io_cli "$envfile" compose-dtb "$t/no-ups.dtb"
 if fdtget -p "$t/no-ups.dtb" /soc@3000000/twi@2510000/ups@10 >/dev/null 2>&1; then exit 1; fi
 module_a733_io set i2c1 100000
 reject module_a733_io set sx1262-l76k on
+# A disabled bus can already contain an address reservation from a foreign overlay.
+cp "$source_boot/armbianEnv.txt" "$envfile"
+printf '/dts-v1/; /plugin/; &twi0 { sensor@10 { compatible="test,other"; reg=<16>; }; };' |
+    dtc -q -@ -o "$root/overlay-user/other.dtbo"
+echo 'user_overlays=other' >> "$envfile"
+reject module_ups_dfr0528 enable
+cp "$source_boot/armbianEnv.txt" "$envfile"
+echo 'extraboardargs=console=ttyS0,115200' >> "$envfile"
+reject module_a733_io set sx1262-l76k on
+echo 'PASS conflicting 0x10 client and foreign serial boot arguments rejected'
 echo 'PASS refused conflicts without writes, rollback and direct disable restore console and shared bus'

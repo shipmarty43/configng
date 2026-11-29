@@ -53,3 +53,24 @@ setup() {
     _a733_menu
     [ "$(cat "$calls")" = 'set uart2 rtscts' ]
 }
+
+@test 'Waveshare HAT menu offers a single UART and SPI hand-off plus a read-only live check' {
+    dialog_menu() {
+        case "$1" in
+            'Orange Pi Zero 3W header') echo sx1262-l76k ;;
+            'Waveshare SX1262 / L76K') echo "$selection" ;;
+            *) return 1 ;;
+        esac
+    }
+    for selection in enable check disable; do _a733_menu; done
+    [ "$(cat "$calls")" = $'set sx1262-l76k on\ngnss-ready\ndefault sx1262-l76k' ]
+}
+
+@test 'Zero 3W overlay manager opens the board-aware UPS submenu' {
+    source "$BATS_TEST_DIRNAME/../../tools/modules/system/module_devicetree_overlays.sh"
+    _a733_board() { return 0; }
+    dialog_menu() { [[ $* == *'DFR0528 UPS on TWI0'* ]] && echo ups; }
+    module_ups_dfr0528() { echo "ups $*" >> "$calls"; }
+    _dt_overlays_select
+    [ "$(cat "$calls")" = 'ups select' ]
+}
