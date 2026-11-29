@@ -7,13 +7,11 @@ displayed status describes the loaded or pending DT. An upgrade keeps the
 selection. Removing the companion package deselects its overlay for the next
 boot under the BUS002 boot lock. Other overlays and bus speeds are preserved.
 
-The board has a 30-pin FPC LCD connector. Waveshare supplies a Raspberry Pi
-15-pin ribbon for this display. Physical testing requires a verified adapter
-for DSI1 clock and data lane 0, grounds, TWI12 clock/data and the panel's
-power requirements. The kit has not been electrically qualified on the Zero
-3W. The board schematic identifies TWI12 clock/data on LCD pins 23/24.
-These are connector-local numbers, independent of the 40-pin header.
-[Zero 3W schematic, sheet 17](https://drive.google.com/file/d/1LWNa-VwCVXKQ4rQheLolr_EWw8pe3zkn/view) · [Waveshare SKU 16239](https://www.waveshare.com/4.3inch-dsi-lcd.htm)
+The [30-to-15-pin adapter wiring table](https://github.com/shipmarty43/configng/blob/codex/display-controls/hardware/waveshare-16239/adapter-pinout.md) identifies every
+DSI pair, ground, supply and I²C line, and shows how to locate pin 1 on both
+boards. The proposed adapter regulates the connector's 5 V to 3.3 V for the
+panel and translates TWI12 between the board's 1.8 V pull-ups and the display
+side. Physical adapter continuity and panel operation remain bench checks.
 
 Waveshare specifies the Raspberry Pi seven-inch KMS protocol for this SKU.
 The Zero 3W overlay uses the BSP TCON1, DSI1, combo PHY and virtual panel.
