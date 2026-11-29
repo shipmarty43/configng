@@ -50,6 +50,14 @@ queues. The PWM waveform still requires a physical controller.
 
 The [hardware test commands and tolerances](https://github.com/shipmarty43/WiringPi/blob/3994de57b25201da906372abb51d063afc9dc9ea/python/README.md#board-acceptance)
 use physical header numbering. Existing C hardware measurements remain in
-the [controls follow-up](zero2w-controls-2026-10-27.md). Legacy radio
-drivers that import OPi.GPIO have their own pinmux, routing and integration
-work tracked in the [ecosystem plan](zero2w-radio-ecosystem.md).
+the [controls follow-up](zero2w-controls-2026-10-27.md).
+
+
+## CC1101, nRF24 and PN532 driver migration, 2026-11-29
+
+The Python drivers now request physical GPIO lines through the Zero 2W WiringPi
+binding. The ARM64 gpio-sim run exercised contention, cleanup on transport and
+chip errors, retry and repeated close. It kept the chip selects under separate
+ownership and verified that a second process could not take any of the four
+active control/status lines. The SX1262 regression also passed on QEMU.
+[Reproducible three-driver test](https://github.com/shipmarty43/armbian-gui/blob/9a0b4394010529563712ddc1e0748460ef6ea744/tests/run_header_driver_gpio_qemu.sh) · [Versions and test output](evidence/zero2w-driver-gpio-2026-11-29.txt).

@@ -1,0 +1,50 @@
+Orange Pi Zero 2W — Python GPIO driver acceptance, 2026-11-29
+Runtime: packaged wiringpi_zero2w and /usr/lib/wiringpi-orange/libwiringPi.so; Linux GPIO v2 on the named ARM64 QEMU gpio-sim fixture.
+QEMU virt: Cortex-A53, 1 vCPU, 256 MiB, -nic none. No physical GPIO, SPI/I2C peripherals or RF.
+CC1101: configured GDO0/GDO2 inputs, second acquisition busy releases the first, parallel initialization and retry.
+nRF24: CE acquired low before SPI open; passive RX can assert CE, invalid mode leaves it low. Failed open/readback and SPI close errors release CE.
+PN532: optional RESET acquired high; cancellation during the reset pulse restores high before releasing. Rejection during SPI/I2C initialization cleans up.
+A second Python process received EBUSY on physical 29, 37, 18 and 16 while the drivers owned them. Physical 24 and 26 stayed owned by sentinel clients. Reacquisition after close and repeated failed setup did not leak descriptors. Repeated close preserved a new owner's request.
+SPI/I2C chip responses in the three-driver tests are doubles. Electrical behavior, device protocol acceptance and RF performance were outside this run.
+
+armbian-gui 9a0b4394010529563712ddc1e0748460ef6ea744
+wiringpi-orange-gpio_3.20+opi.658.2a5e311e_arm64.deb SHA256 10761461517fdc7be10b400a8e315ab8232920549b913aa70c35c6d528c028ce
+ARM64 test kernel SHA256 b18b77772148b5131ca9e87dbbe9992dc9a32461f7550474bfecba16261df84f
+GPIO fixture SHA256 55fde1bb32b6359b5f17e9e02cae3f0019856236578bc05e43e2178103c2a615
+
+Host Python suite
+117 passed, 8 skipped, 7 subtests passed in 1.39s
+
+GPIO driver guest
+test_busy_and_partial_requests (test_header_driver_gpio.DriverLines.test_busy_and_partial_requests) ... Failed to initialize CC1101: [Errno 16] wiringPiH618LineRequest: Device or resource busy
+ok
+test_cleanup_with_disconnected_transport_and_interrupted_reset (test_header_driver_gpio.DriverLines.test_cleanup_with_disconnected_transport_and_interrupted_reset) ... ok
+test_failed_bus_or_chip_initialization (test_header_driver_gpio.DriverLines.test_failed_bus_or_chip_initialization) ... CC1101 not responding (version: 0xFF)
+Failed to open I2C: unavailable I2C adapter
+CC1101 not responding (version: 0xFF)
+Failed to open I2C: unavailable I2C adapter
+CC1101 not responding (version: 0xFF)
+Failed to open I2C: unavailable I2C adapter
+PN532 did not acknowledge parameter setup
+PN532 did not acknowledge parameter setup
+ok
+test_same_cc1101_parallel_initialization (test_header_driver_gpio.DriverLines.test_same_cc1101_parallel_initialization) ... ok
+test_success_and_cross_process_contention (test_header_driver_gpio.DriverLines.test_success_and_cross_process_contention) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 7.004s
+
+OK
+PASS-HEADER-DRIVER-GPIO
+
+SX1262 guest regression
+test_gpio_ownership_irq_and_recovery (test_sx1262.KernelRadio.test_gpio_ownership_irq_and_recovery) ... SX1262 initialization failed: [Errno 16] wiringPiH618LineRequest: Device or resource busy
+ok
+test_profile_load_and_unload (test_sx1262.KernelRadio.test_profile_load_and_unload) ... ok
+test_real_spidev_without_radio (test_sx1262.KernelRadio.test_real_spidev_without_radio) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.963s
+
+OK
+PASS-SX1262-KERNEL
