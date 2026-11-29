@@ -1,0 +1,147 @@
+{
+  "board": "OrangePi Zero 2W",
+  "kernel": "6.18.57-current-sunxi64",
+  "start_utc": "2026-11-29T19:01:57Z",
+  "scope": "Physical H618 board, existing boot configuration. SSH management, read-only battery measurements and GNSS observation; radio transactions restricted to GetStatus. No RF transmission commanded.",
+  "boot_selection": [
+    "console=custom",
+    "overlays=pwm1-pi11 i2c1-pi",
+    "user_overlays=zero2w-dfr0528 opi-zero2w-sx1262"
+  ],
+  "console": "tty1",
+  "services": {
+    "gpsd": "active",
+    "opi-gnss": "active",
+    "serial-getty@ttyS0": "inactive",
+    "meshtasticd": "inactive",
+    "opi-meshtastic-radio": "inactive",
+    "opi-reticulum-radio": "inactive",
+    "opi-reticulum-rnode-link": "inactive",
+    "opi-lorawan": "inactive"
+  },
+  "sx1262": {
+    "endpoint": "/dev/spidev1.0",
+    "spi_mode": 0,
+    "requested_hz": 500000,
+    "replies": {
+      "0x22": 32
+    },
+    "busy_low": 32,
+    "dio1": {
+      "INACTIVE": 32
+    },
+    "cs_idle_high_before_after": true,
+    "input_lines_released": true,
+    "opcode": "C0 00",
+    "chip_select": "SPI1 CS0, active low on PI3, physical 40",
+    "busy_pin": 38,
+    "dio1_pin": 36,
+    "spidev_driver": "spidev",
+    "mode_observed": "STBY_RC",
+    "register_transactions": 32,
+    "cs_measurement": "Linux GPIO debugfs idle level before/after; no logic analyzer"
+  },
+  "l76k": {
+    "window_s": 40,
+    "nmea": {
+      "GNGGA": 41,
+      "GNGLL": 40,
+      "GNGSA": 80,
+      "GPGSV": 40,
+      "GLGSV": 40,
+      "GNRMC": 40,
+      "GNVTG": 40,
+      "GNZDA": 40,
+      "GPTXT": 40
+    },
+    "bad_checksum": 0,
+    "rmc_status": {
+      "V": 40
+    },
+    "gpsd_messages": {
+      "WATCH": 1,
+      "TPV": 120,
+      "SKY": 40
+    },
+    "tpv_modes": {
+      "1": 120
+    },
+    "sky_last": [
+      [
+        null,
+        null
+      ]
+    ],
+    "provider_mode": "waveshare",
+    "provider_source": null,
+    "provider_waveshare": "acquiring",
+    "provider_fix": false,
+    "snapshot_age_s": 0.11,
+    "device": "/dev/ttyS0",
+    "gpsd_options": "-b -n -s 9600",
+    "usb_auto": false,
+    "valid_sentences": 401,
+    "additional_sky_window": {
+      "window_s": 12,
+      "gsv_satellites_in_view": {
+        "GP": [
+          0,
+          1
+        ],
+        "GL": [
+          0
+        ]
+      },
+      "gga_quality_and_satellites_used": [
+        [
+          0,
+          0
+        ]
+      ],
+      "antenna_reports": [
+        "OPEN"
+      ]
+    }
+  },
+  "dfr0528": {
+    "bus": "H618 TWI1, Linux /dev/i2c-2",
+    "sda": "PI8, physical 3",
+    "scl": "PI7, physical 5",
+    "address": "0x10",
+    "device_tree": "/soc/i2c@5002400/ups@10",
+    "module": "dfr0528_battery (loaded)",
+    "bound": false,
+    "identity_register": "0x01",
+    "i2cget_failed_attempts": 3,
+    "smbus_read_byte_data_error": {
+      "errno": 6,
+      "symbol": "ENXIO",
+      "message": "No such device or address"
+    },
+    "power_supply_devices": 0,
+    "upower_dfr0528_devices": 0,
+    "telemetry_available": false
+  },
+  "other_live_state": {
+    "pwm": [
+      {
+        "chip": "pwmchip0",
+        "channels": "6",
+        "exported": []
+      }
+    ],
+    "usb0": [
+      {
+        "controller": "musb-hdrc.4.auto",
+        "state": "not attached",
+        "function": ""
+      }
+    ],
+    "hdmi": [
+      {
+        "connector": "card0-HDMI-A-1",
+        "status": "disconnected"
+      }
+    ]
+  }
+}

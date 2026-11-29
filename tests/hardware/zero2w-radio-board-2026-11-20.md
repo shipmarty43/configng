@@ -72,3 +72,12 @@ driver had left the chip in LoRa standby. No network credentials were used.
 
 The subsequent [Linux console and GNSS board test](zero2w-console-tty.md)
 moved the console to `tty1` and verified the L76K NMEA stream on `ttyS0`.
+
+## Physical recheck on 2026-11-29
+
+On the H618 board the SX1262 returned `0x22` to all 32 GetStatus transactions.
+The L76K delivered 401 checksum-valid NMEA sentences to gpsd in 40 seconds.
+opi-gnss reported acquisition. In a second window the receiver reported an open
+antenna and zero satellites used. The DFR0528 device-tree node and its kernel
+module were present. An addressed read of its ID register returned ENXIO, leaving
+battery capacity and voltage unavailable for this run. [Live measurements and scope](evidence/zero2w-hats-live-2026-11-29.json)
