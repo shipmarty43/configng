@@ -1,0 +1,91 @@
+{
+  "board": "Orange Pi Zero 2W (H618)",
+  "kernel": "6.18.57-current-sunxi64",
+  "date": "2026-11-29",
+  "working_reference": {
+    "date": "2026-10-27",
+    "evidence": "2026-10-27-ups/after-reboot.log",
+    "driver_bound_to": "2-0010",
+    "firmware": "1.3",
+    "capacity_percent": 32,
+    "voltage_v": 3.53375,
+    "power_source": "battery via UPS, operator confirmed"
+  },
+  "check_with_ups_off": {
+    "operator_report": "UPS switched off; the running board receives power separately",
+    "historical_profile": [
+      "pwm1-pi11",
+      "i2c1-pi",
+      "zero2w-dfr0528"
+    ],
+    "current_profile": [
+      "pwm1-pi11",
+      "i2c1-pi",
+      "zero2w-dfr0528",
+      "opi-zero2w-sx1262"
+    ],
+    "base_dtb_sha256": "4b90c01af0137b2297fb7243f200c5b32c33ce7e9b0e3d15fbde8c9733363758",
+    "i2c1_pi_dtbo_sha256": "c4e8aae2210a39bd607b4d58b58cd61b7555bdc08a41d7b3bddadbf3a5b10e28",
+    "ups_dtbo_sha256": "9c9810aa77ac8521c652e7a7c90d2d31dcb19167136b8e079d9b271959c350de",
+    "identical_ups_dtbo": [
+      "working DTBO retained on board (2026-10-27)",
+      "installed overlay",
+      "local rebuild from archived 2026-10-27 source"
+    ],
+    "dt_compare_method": "Compose actual installed board DTB and boot blobs twice, with the working selection and the current selection. Compare complete I2C subtree, pin group and resolved owners.",
+    "dt_compare": {
+      "bus": "/soc/i2c@5002400",
+      "nodes_compared": [
+        "/soc/i2c@5002400",
+        "/soc/i2c@5002400/ups@10",
+        "/soc/pinctrl@300b000/i2c1-pi-pins"
+      ],
+      "bus_status": [
+        "okay"
+      ],
+      "child_compatible": [
+        "dfrobot,dfr0528"
+      ],
+      "reg": 16,
+      "pin_group": "/soc/pinctrl@300b000/i2c1-pi-pins",
+      "pins": [
+        "PI7",
+        "PI8"
+      ],
+      "function": [
+        "i2c1"
+      ],
+      "pin_owners": {
+        "PI7": [
+          "/soc/i2c@5002400"
+        ],
+        "PI8": [
+          "/soc/i2c@5002400"
+        ]
+      },
+      "comparison": "All properties identical in bus subtree and referenced default pin group, identical active owners"
+    },
+    "live": {
+      "adapter": "/dev/i2c-2",
+      "controller_driver": "mv64xxx_i2c",
+      "scl": "PI7 (physical 5)",
+      "sda": "PI8 (physical 3)",
+      "device": "2-0010",
+      "modalias": "of:NupsT(null)Cdfrobot,dfr0528",
+      "module": "dfr0528_battery, DKMS 0.1.0, loaded",
+      "client_bound": false,
+      "driver_c_sha256": "c728d7996f6389ae8f7998548858e4e2db048ba9c4447e544e2fd9f0db3c9b9d",
+      "read_header_sha256": "a52304ed0b99d3ca39f6cdee19e255e1fced05943a669ae9b483aa11af9964a7",
+      "driver_source_comparison": "Installed DKMS source and register-reading helper match archived working hashes",
+      "address_test": {
+        "method": "single 7-bit I2C_RDWR write message, zero payload, address 0x10",
+        "rc": -1,
+        "errno": 6,
+        "symbol": "ENXIO"
+      },
+      "effect": "No address acknowledgment, probe cannot read DFRobot MCU ID 0xdf; no power_supply battery to enumerate in UPower."
+    },
+    "additional_reference": "../zero2w-radio-board-2026-11-20.md (DFR0528 reported 66%, 3.895 V with the SX1262 overlay active)",
+    "scope": "Read-only host and bus diagnostics. No boot changes, unbinds, radio operations or address/register changes."
+  }
+}
