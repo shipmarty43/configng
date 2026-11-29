@@ -28,6 +28,10 @@ dt_args=()
 if [[ -n ${WS_QA_PREVIOUS:-}${WS_QA_ADAPTER:-} ]]; then
     : "${PWM_CONFIG_KIT:?supply the extracted Zero 3W kit}" "${WS_QA_PREVIOUS:?supply the previous companion}" "${WS_QA_ADAPTER:?supply the I2C fixture}"
 fi
+if [[ -n ${USB0_QA_DUMMY:-}${USB0_QA_PREVIOUS_KIT:-} ]]; then
+    : "${PWM_CONFIG_KIT:?supply the extracted Zero 2W kit}" "${USB0_QA_DUMMY:?supply the test-only UDC module}"
+    [[ $board == orangepizero2w && -f $USB0_QA_DUMMY ]]
+fi
 if [[ -n ${PWM_CONFIG_KIT:-} ]]; then
     [[ $candidate != before ]]
     kit=$(realpath "$PWM_CONFIG_KIT")
@@ -82,6 +86,19 @@ if [[ -n ${PWM_CONFIG_KIT:-} ]]; then
         fdtoverlay -i "$w/virt.dtb" -o "$w/with-lcd.dtb" "$w/endpoints.dtbo" \
             "$w/lcd-support/boot/dtb-$rel/allwinner/overlay/sun60i-a733-waveshare-16239.dtbo"
         fdtput -t s "$w/with-lcd.dtb" /panel-waveshare-16239 status disabled
+    fi
+    if [[ -n ${USB0_QA_DUMMY:-} ]]; then
+        phases=(install select downgrade restored)
+        usb="$here/../../hardware/usb0-gadget"
+        cp "$USB0_QA_DUMMY" "$w/early/dummy_hcd.ko"
+        cp "$here/../header-kit/"{usb0-coldboot,usb0-observe}.sh "$usb/exchange.py" "$w/input/"
+        if [[ -n ${USB0_QA_PREVIOUS_KIT:-} ]]; then
+            (cd "$USB0_QA_PREVIOUS_KIT" && sha256sum --quiet -c SHA256SUMS)
+            cp -a "$USB0_QA_PREVIOUS_KIT" "$w/input/previous"
+        fi
+        dtc -q -@ -I dts -O dtb -o "$w/udc.dtbo" "$usb/virt.dts"
+        fdtoverlay -i "$w/virt.dtb" -o "$w/usb0.dtb" "$w/udc.dtbo"
+        mv "$w/usb0.dtb" "$w/virt.dtb"
     fi
     dt_args=(-dtb "$w/virt.dtb")
 fi

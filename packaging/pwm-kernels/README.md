@@ -118,3 +118,39 @@ backlight, observes register 0x86 and counter changes, and reads press, move
 and release frames from the bound touchscreen's evdev node. The DSI panel
 itself stays disabled on virt. Physical light output, touch calibration and
 display timing require the panel and adapter.
+
+### Zero 2W Resolute kit with USB0 cold-boot acceptance
+
+Use the released Zero 2W USB0 configurator DEB as the configurator argument to
+`assemble-kit.py`, together with the board's matched stock/PWM kernel pair, GPIO
+and WiringPi packages, and its I²C recovery and DFR0528 modules. Archive the
+resulting board directory and extract that archive before starting the tests.
+
+For this test the QEMU-only dummy_hcd module has two UDCs. Its second UDC has
+the USB0 OF node and a platform parent named `5100000.usb`, as on sunxi.
+The test initramfs loads it before switching to the distribution's systemd.
+Only the published kit is installed in the guest. The fixture is never part
+of the installable kit.
+
+```sh
+tests/hardware/usb0-gadget/build-dummy.sh "$KERNEL_SOURCE" "$PREPARED_ARM64_HEADERS" "$NEW_DUMMY_DIR"
+export USB0_QA_DUMMY="$NEW_DUMMY_DIR/dummy_hcd.ko"
+export PWM_CONFIG_KIT="$EXTRACTED_NEW_KIT/zero2w"
+unset USB0_QA_PREVIOUS_KIT
+bash tests/packaging/pwm-kernels/check-image.sh orangepizero2w "$CLEAN_RESOLUTE_IMG" \
+    "$PWM_CONFIG_KIT"/rollback/*.deb "$PWM_CONFIG_KIT"/current/*.deb "$ARM64_BUSYBOX" "$NEW_FRESH_WORKDIR"
+export USB0_QA_PREVIOUS_KIT="$EXTRACTED_PREVIOUS_KIT/zero2w"
+bash tests/packaging/pwm-kernels/check-image.sh orangepizero2w "$CLEAN_RESOLUTE_IMG" \
+    "$PWM_CONFIG_KIT"/rollback/*.deb "$PWM_CONFIG_KIT"/current/*.deb "$ARM64_BUSYBOX" "$NEW_UPGRADE_WORKDIR"
+```
+
+Each invocation uses its own qcow2 layer and four cold boots. Boot the
+installed PWM kernel before loading its USB modules: stock and PWM share a
+release string but have different builds. After selecting ACM + NCM once, the
+next two QEMU processes start with fresh RAM and the same guest root disk.
+A passive test rule records the UDC add properties before a subsequent bind
+changes the udev database. The guest checks these and PID 1's start/success
+journal records for the current boot ID,
+the bound interfaces, stable USB identity and two-way host traffic. It uses
+the installed kernel rollback command and verifies the byte-identical restored
+Image, package versions and dpkg audit.

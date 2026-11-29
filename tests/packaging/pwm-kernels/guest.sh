@@ -7,6 +7,11 @@ phase=$(sed -n 's/.*qa_phase=\([a-z]*\).*/\1/p' /proc/cmdline)
 exec >"result/$phase.log" 2>&1
 finish() {
     rc=$?; trap - EXIT
+    if (( rc != 0 )) && [[ -f input/usb0-coldboot.sh ]]; then
+        journalctl -b --no-pager -u opi-zero2w-usb0.service 2>&1 || :
+        udevadm info -q property /sys/class/udc/dummy_udc.1 2>&1 || :
+        dmesg | tail -30 || :
+    fi
     echo "guest exit $rc"; if (( rc == 0 )); then echo PASS > "result/$phase.pass"; fi
     sync; systemctl poweroff --no-block; exit "$rc"
 }
@@ -56,6 +61,10 @@ test -d /sys/module/pwm_fan
 modprobe -r pwm-fan
 echo "pwm-fan loaded and unloaded on the running kernel"
 if [[ -f input/profile.sh ]]; then . input/profile.sh; fi
+if [[ -f input/usb0-coldboot.sh ]]; then
+    source input/usb0-coldboot.sh
+    exit 0
+fi
 if [[ -f input/waveshare-lifecycle.sh ]]; then
     source input/waveshare-lifecycle.sh
     exit 0

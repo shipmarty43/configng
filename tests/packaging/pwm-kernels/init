@@ -4,6 +4,8 @@ export PATH=/bin
 /bin/busybox --install -s /bin
 mount -t devtmpfs dev /dev; mount -t proc proc /proc; mount -t sysfs sys /sys
 if test -f /qa-ecam.ko; then insmod /qa-ecam.ko; fi
+# Create both virtual controllers before PID 1 starts its normal udev coldplug.
+if test -f /dummy_hcd.ko; then insmod /dummy_hcd.ko num=2; fi
 root= input= result=
 for i in $(seq 1 60); do
     for disk in /dev/sd? /dev/sd?1; do
@@ -21,6 +23,10 @@ mkdir -p "$r/run"; mount -t tmpfs tmpfs "$r/run"
 mkdir -p "$r/run/qa/input" "$r/run/qa/result"
 mount -t ext4 -o ro,noload "$input" "$r/run/qa/input"
 mount -t ext4 "$result" "$r/run/qa/result"
+if test -f "$r/run/qa/input/usb0-observe.sh"; then
+    mkdir -p "$r/run/udev/rules.d"
+    echo 'ACTION=="add", SUBSYSTEM=="udc", KERNEL=="dummy_udc.*", RUN+="/bin/sh /run/qa/input/usb0-observe.sh"' > "$r/run/udev/rules.d/99-zz-qa-usb0-observe.rules"
+fi
 mkdir -p "$r/run/systemd/system"
 cat > "$r/run/systemd/system/pwm-qa.target" <<'UNIT'
 [Unit]
