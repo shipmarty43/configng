@@ -5,6 +5,8 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 
+static bool second_sample;
+module_param(second_sample, bool, 0600);
 static int fault;
 module_param(fault, int, 0600);
 static bool supported = true;
@@ -33,10 +35,12 @@ static s32 twin_read(struct i2c_adapter *adap, u16 addr, unsigned short flags,
 {
     static const u8 regs[] = { 0x10, 0xdf, 0x13, 0x0b, 0x3b, 51, 0xd0 };
 
+    static const u8 charged[] = { 0x10, 0xdf, 0x13, 0x0c, 0x80, 73, 0 };
+
     if (addr != 0x10 || rw != I2C_SMBUS_READ || size != I2C_SMBUS_BYTE_DATA ||
         reg >= ARRAY_SIZE(regs))
         return -EOPNOTSUPP;
-    data->byte = regs[reg];
+    data->byte = READ_ONCE(second_sample) ? charged[reg] : regs[reg];
     return 0;
 }
 

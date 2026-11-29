@@ -33,11 +33,11 @@ the [existing HAT profile](zero2w-radio-ecosystem.md#standard-shield-mapping).
 
 | Peripheral signal | Physical pins | Zero 2W | Zero 3W | What to verify |
 |---|---|---|---|---|
-| DFR0528 SDA / SCL | 3 / 5 | PI8 / PI7 | PB3 / PB2, TWI0 | Enable the header bus, bind the DFR0528 MCU at 0x10, compare voltage and capacity in power_supply and UPower. |
-| L76K host TX / RX | 8 / 10 | PH0 / PH1 | PB9 / PB10, UART0 CPU debug, series 1 kΩ | Check bootloader output, kernel console and getty before assigning this UART to gpsd. |
+| DFR0528 SDA / SCL | 3 / 5 | PI8 / PI7 | PB3 / PB2, TWI0 | A733IO binds the DFR0528 MCU at 0x10. Compare the battery against a meter on hardware. |
+| L76K host TX / RX | 8 / 10 | PH0 / PH1 | PB9 / PB10, UART0 CPU debug, series 1 kΩ | A733IO hands off the Linux console and masks the getty. Check bootloader output on hardware. |
 | SX1262 MOSI / MISO / SCLK | 19 / 21 / 23 | PH7 / PH8 / PH6 | PE2 / PE3 / PE1, SPI3 | Compose DT against the selected image, check pinmux and real SPI exchange. |
-| SX1262 CS / RESET | 40 / 12 | PI3 / PI1 | PB7 / PB5 | The shield selects on physical 40. Header SPI3 CS0/CS1 are on 24/26. Qualify software CS with SPI_NO_CS or implement a single DT GPIO CS owner. |
-| SX1262 DIO1 / BUSY / TX enable | 36 / 38 / 31 | PC12 / PI4 / PI15 | PD2 / PB8 / PE13 | Check edge events, BUSY, antenna switch and conflicts with alternate functions. |
+| SX1262 CS / RESET | 40 / 12 | PI3 / PI1 | PB7 / PB5 | The A733 HAT profile uses one active-low kernel GPIO CS on 40. Native CS pads on 24/26 stay outside its mux. |
+| SX1262 DIO1 / BUSY / antenna switch | 36 / 38 / 31 | PC12 / PI4 / PI15 | PD2 / PB8 / PE13 | Check edge events, BUSY, antenna switch and conflicts with alternate functions. |
 | Earlier Zero 2W PWM test output / input | 32 / 29 | PI11 / PI0 | PD1 (PWM0-1) / PE12 | Identify the correct PWM chip/channel and measure a new loopback. |
 
 The vendor Zero 3W DTS disables SPI3 and TWI0 by default. Its root compatible
@@ -96,3 +96,5 @@ files, the YAML configuration and Bash launcher syntax.
 5. Verify USB roles, power under load, CPU policies, then display, GPU compute,
    media playback and encoding on the chosen image. Retain kernel/package
    versions and measurements alongside the [numbered backlog](zero2w-backlog.md).
+
+[Zero 3W DFR0528 and SX1262/L76K implementation and twin checks](../../hardware/a733-io/hats.md)

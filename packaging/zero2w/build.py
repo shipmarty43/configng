@@ -159,6 +159,9 @@ def core_files(src, root):
             "/usr/share/armbian-config/", "/opt/armbian-config-zero2w/share/armbian-config/"))
         rule = a733 / "80-opi-a733-uart.rules"
         copy(rule, root / "usr/lib/udev/rules.d" / rule.name)
+    hat_rule = a733 / "81-opi-a733-sx1262.rules"
+    if hat_rule.exists():
+        copy(hat_rule, root / "usr/lib/udev/rules.d" / hat_rule.name)
     for patch in ("h616-io/patches/pwm-pair-stop.patch", "a733-io/patches/pwm-capture-burst.patch"):
         path = src / "hardware" / patch
         if path.exists():  # Older revisions built for rollback predate PWM002.

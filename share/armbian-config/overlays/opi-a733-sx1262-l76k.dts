@@ -1,0 +1,39 @@
+/dts-v1/;
+/plugin/;
+
+&pio {
+    hat_spi: opi-hat-spi3 { pins = "PE1", "PE2", "PE3"; function = "spi3"; };
+    hat_sleep: opi-hat-spi3-sleep { pins = "PE1", "PE2", "PE3"; function = "gpio_in"; };
+    hat_uart: opi-hat-uart0 { pins = "PB9", "PB10"; function = "uart0"; drive-strength = <10>; };
+    hat_uart_sleep: opi-hat-uart0-sleep { pins = "PB9", "PB10"; function = "gpio_in"; };
+};
+
+/* The vendor pinctrl test also selects the debug UART pads. */
+&pinctrl_test { status = "disabled"; };
+
+&uart0 {
+    status = "okay";
+    pinctrl-0 = <&hat_uart>;
+    pinctrl-1 = <&hat_uart_sleep>;
+};
+
+&spi3 {
+    #address-cells = <1>;
+    #size-cells = <0>;
+    status = "okay";
+    pinctrl-0 = <&hat_spi>;
+    pinctrl-1 = <&hat_sleep>;
+    sunxi,spi-num-cs = <1>;
+    cs-gpios = <&pio 1 7 1>;
+    spidev@0 { status = "disabled"; };
+    spidev@1 { status = "disabled"; };
+    radio@0 {
+        reg = <0>;
+        compatible = "semtech,sx1262", "armbian,spi-dev";
+        spi-max-frequency = <500000>;
+        reset-gpios = <&pio 1 5 1>;
+        dio1-gpios = <&pio 3 2 0>;
+        busy-gpios = <&pio 1 8 0>;
+        rxen-gpios = <&pio 4 13 0>;
+    };
+};

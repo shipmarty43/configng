@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 
+import a733_hats as hats
 from dt_clock_overlay import env_names, install_blob, replace_env_names, tokens, write_selection
 from uart_routes import FLOW_CONFLICTS, FLOW_PROP, cells, enabled, owners, read_tree, strings
 
@@ -77,6 +78,10 @@ def spi2_client(nodes, cs):
 
 
 def selection(key, values):
+    if key in (hats.UPS, hats.RADIO):
+        if values != ["on"]:
+            raise ValueError("Use on to enable this HAT")
+        return None, None, {}
     if key == "pinctrl-test":
         if values != ["release"]:
             raise ValueError("Use release to disable the vendor pin test at next boot")
@@ -117,6 +122,9 @@ def selection(key, values):
 
 def overlay(key, values):
     path, props, children = selection(key, values)
+    if key in (hats.UPS, hats.RADIO):
+        source = Path(__file__).with_name("overlays") / f"opi-a733-{key}.dts"
+        return subprocess.check_output(["dtc", "-q", "-@", "-I", "dts", "-O", "dtb", source])
     if key == "spi2":
         selects = spi2_selects(values)
         pads = ROUTES[key][2].split() + [SPI2_CS[cs][0] for cs in selects[1:]]
@@ -245,6 +253,20 @@ def compose(root, text, output, *, check_clocks=True):
             if key in SPI2_KEYS:
                 device_clocks.add(path)
         blobs.append(path)
+    if hats.RADIO in selected:
+        hats.validate_console(env)
+    elif hats.PARK in env:
+        raise ValueError("Found a saved UART0 console policy without its HAT")
+    hats_enabled = {hats.UPS, hats.RADIO}.intersection(selected)
+    if hats_enabled:
+        hat_blobs = {folder / (PREFIX + key + "--on.dtbo") for key in hats_enabled}
+        others = [blob for blob in blobs if blob not in hat_blobs]
+        reference = base
+        if others:
+            subprocess.run(["fdtoverlay", "-i", dt, "-o", output, *others], check=True)
+            reference = read_tree(output)
+        for key in hats_enabled:
+            hats.available(reference, key, selected)
     if device_clocks and check_clocks:
         inputs = [b for b in blobs if b not in device_clocks]
         ref = base
@@ -272,6 +294,7 @@ def compose(root, text, output, *, check_clocks=True):
 def verify(nodes, selected, *, report=False):
     handles = {p["phandle"]: (path,p) for path,p in nodes.items() if "phandle" in p}
     claims = owners(nodes, PIO) | owners(nodes, R_PIO, 11)
+    hats.validate(nodes, selected, claims)
     rows = []
     for name, (node, function, pins, physical) in ROUTES.items():
         path = SOC + node
@@ -284,14 +307,17 @@ def verify(nodes, selected, *, report=False):
             selects = spi2_selects(selected.get(name, ["on"]))
             pins += "".join(" " + SPI2_CS[cs][0] for cs in selects[1:])
             physical += "".join("/" + str(SPI2_CS[cs][1]) for cs in selects[1:])
+        shield = name == "spi3" and hats.RADIO in selected
+        if shield:
+            pins, physical = "PE1 PE2 PE3", "23/19/21"
         if kind == "spi" and is_on:
-            count = 2 if name == "spi3" else max(selects) + 1
+            count = (1 if shield else 2) if name == "spi3" else max(selects) + 1
             if (cells(props.get("sunxi,spi-num-cs", b"")) != [count]
                     or cells(props.get("sunxi,spi-bus-mode", b"")) != [1]
                     or cells(props.get("sunxi,spi-cs-mode", b"")) != [0]
                     or cells(props.get("#address-cells", b"")) != [1]
                     or cells(props.get("#size-cells", b"")) != [0]
-                    or any(cells(props.get("cs-gpios", b"")))):
+                    or (not shield and any(cells(props.get("cs-gpios", b""))))):
                 raise ValueError(f"Expected native master chip selects at {path}")
             claimed_cs = set()
             for child, endpoint in nodes.items():
@@ -324,6 +350,8 @@ def verify(nodes, selected, *, report=False):
             if any(int(key[-1]) not in selects for key in SPI2_KEYS.intersection(selected)):
                 raise ValueError("A configured SPI2 peripheral would lose its selected pin")
             detail = ", ".join(descriptions)
+        elif shield:
+            detail = "SX1262 GPIO CS0 PB7 pin 40, 500000 Hz mode 0; L76K UART0 pins 8/10"
         elif kind == "spi":
             descriptions = []
             for cs in range(2):
@@ -404,9 +432,12 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("root", type=Path)
     cli.add_argument("env", type=Path)
-    cli.add_argument("action", choices=("list","set","default","verify","grid","add-cs","remove-cs","compose-dtb"))
+    cli.add_argument("action", choices=("list","set","default","verify","grid","add-cs","remove-cs","compose-dtb","gnss-ready"))
     cli.add_argument("args", nargs="*")
     a = cli.parse_args()
+    if a.action == "gnss-ready":
+        print(hats.gnss_ready(Path("/sys"), Path("/proc/cmdline")))
+        return
     if a.action == "grid":
         port, parent = a.args
         for hz, params in sorted(divider_grid(port, int(parent)), reverse=True):
@@ -442,9 +473,19 @@ def main():
             a.action = "set"
         else:
             key, *values, output = a.args
-        if key not in {"camera", "pinctrl-test", *SPI2_KEYS, "spi3-cs0", "spi3-cs1", *ROUTES} or key == "spi3":
+        if key not in {hats.UPS, hats.RADIO, "camera", "pinctrl-test", *SPI2_KEYS, "spi3-cs0", "spi3-cs1", *ROUTES} or key == "spi3":
             raise ValueError("Unknown configurable route")
         names = [n for n in tokens(before) if not n.startswith(PREFIX + key + "--")]
+        if key in (hats.UPS, hats.RADIO) and a.action == "set" and key not in saved:
+            hats.available(nodes, key, saved)
+            if key == hats.UPS and not enabled(nodes, hats.TWI):
+                bus = PREFIX + "i2c0--100000"
+                install_blob(root/"overlay-user", bus, overlay("i2c0", ["100000"]))
+                names.append(bus)
+            if key == hats.RADIO:
+                before = hats.console(before, environment(before), True)
+        if key == hats.RADIO and a.action == "default" and key in saved:
+            before = hats.console(before, environment(before), False)
         if key in I2C_PARKED:
             before = replace_env_names(before, I2C_PARKED[key], [])
         if key in SPI3_KEYS:

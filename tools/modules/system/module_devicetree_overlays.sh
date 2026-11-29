@@ -528,6 +528,12 @@ function _dt_overlays_edit() {
 # Preserve the stock editor on other boards. On Zero 2W expose our user overlay
 # as a device with prerequisites rather than pretending it is a stock DTBO.
 function _dt_overlays_select() {
+    if declare -F _a733_board >/dev/null && _a733_board; then
+        local choice
+        choice=$(dialog_menu 'Device Tree Overlays' 'Select Zero 3W boot overlays.' 14 76 3 stock 'Stock Armbian overlays' ups 'DFR0528 UPS on TWI0' header 'Header routes and Waveshare SX1262/L76K') || return 0
+        case "$choice" in stock) _dt_overlays_edit ;; ups) module_ups_dfr0528 select ;; header) module_a733_io select ;; esac
+        return
+    fi
 	if ! declare -F _ups_dfr_board >/dev/null || ! _ups_dfr_board; then
 		_dt_overlays_edit
 		return $?
@@ -645,7 +651,7 @@ _zero2w_validate_change() {
     if [[ $profile == header-gpio ]] && ! cmp -s "$work/before" "$work/after"; then
         _header_gpio_precommit "$work/before" "$work/after" || return 1
     fi
-    if [[ $profile == a733-io || $profile == a733-panel ]]; then
+    if [[ $profile == a733-io || $profile == a733-panel ]] || grep -Eq '^user_overlays=.*opi-a733-(sx1262-l76k|dfr0528)--' "$work/after"; then
         _a733_io_cli "$work/after" verify >/dev/null || return 1
     fi
     if [[ $profile == pwm-modes ]] || grep -Eq '^user_overlays=.*opi-pwmx-' "$work/after"; then

@@ -18,7 +18,7 @@ def assemble(kernel_kit, config, gpio, modules, out, wiringpi, waveshare=None):
     abi = field(pwm,"Armbian-Kernel-Version-Family")
     name = field(pwm,"Package")
     board, expected = {"linux-image-current-sunxi64": ("orangepizero2w", {"dfr0528_battery","opi_i2c_recovery"}),
-                       "linux-image-vendor-sun60iw2": ("orangepizero3w", {"opi_i2c_recovery"})}[name]
+                       "linux-image-vendor-sun60iw2": ("orangepizero3w", {"dfr0528_battery","opi_i2c_recovery"})}[name]
     if (field(stock,"Package") != name or field(stock,"Armbian-Kernel-Version-Family") != abi or
             field(gpio,"Package") != "opi-header-gpio-modules-"+abi or field(config,"Package") != "armbian-config-zero2w"):
         raise ValueError("Kernel, configurator or GPIO module package mismatch")

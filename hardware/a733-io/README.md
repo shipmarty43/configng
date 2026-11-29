@@ -55,3 +55,6 @@ python3 -B tests/hardware/test_a733_uart.py
 ```
 
 The first check uses the full distribution DTB and a temporary boot directory. It exercises per-CS frequency and mode, all four I²C routes, all three UART routes, refusal of conflicts and rollback. The UART test uses synthetic sysfs and Linux PTY framing. Board boot, exact baud and SCLK, I²C rise times and physical exchanges are still hardware tests.
+
+DFR0528 and Waveshare SX1262/L76K can share the Zero 3W header. A733IO manages
+their next-boot configuration and UART0 hand-off. [HAT profiles, pin assignments and controls](hats.md)

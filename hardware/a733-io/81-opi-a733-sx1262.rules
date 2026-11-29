@@ -1,0 +1,3 @@
+# The vendor kernel provides spidev but has no OF entry for this Semtech chip.
+# Bind only the SPI device declared by the Zero 3W HAT overlay.
+ACTION=="add", SUBSYSTEM=="spi", KERNEL=="spi3.0", ENV{OF_FULLNAME}=="/soc@3000000/spi@2543000/radio@0", ENV{OF_COMPATIBLE_0}=="semtech,sx1262", ENV{OF_COMPATIBLE_1}=="armbian,spi-dev", ATTR{driver_override}="spidev", RUN+="/bin/sh -c 'echo %k > /sys/bus/spi/drivers_probe'"

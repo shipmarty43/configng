@@ -2,7 +2,7 @@ module_options+=(
 	["module_ups_dfr0528,author"]="@shipmarty43"
 	["module_ups_dfr0528,maintainer"]="@shipmarty43"
 	["module_ups_dfr0528,feature"]="module_ups_dfr0528"
-	["module_ups_dfr0528,desc"]="DFR0528 UPS boot integration on Orange Pi Zero 2W"
+	["module_ups_dfr0528,desc"]="DFR0528 UPS boot integration on Orange Pi Zero 2W and Zero 3W"
 	["module_ups_dfr0528,example"]="select status enable disable help"
 	["module_ups_dfr0528,status"]="Preview"
 	["module_ups_dfr0528,group"]="Kernel"
@@ -21,10 +21,10 @@ function _ups_dfr_driver() {
 function _ups_dfr_status() {
 	local root path field
 	root=$(_ups_dfr_boot)
-	_ups_dfr_board || { echo 'DFR0528 boot controls support Orange Pi Zero 2W only.' >&2; return 1; }
+	_ups_dfr_board || { declare -F _a733_board >/dev/null && _a733_board; } || { echo 'Expected Orange Pi Zero 2W or Zero 3W.' >&2; return 1; }
 	awk '/^(overlays|user_overlays)=/ {print "Next boot: " $0}' "$root/armbianEnv.txt" || return 1
 	if _ups_dfr_driver; then echo 'Driver for current kernel: installed'; else echo 'Driver for current kernel: missing'; fi
-	if [[ -f "$root/overlay-user/zero2w-dfr0528.dtbo" ]]; then echo 'UPS overlay: installed'; else echo 'UPS overlay: missing'; fi
+	if ! _ups_dfr_board; then echo 'UPS route: TWI0 PB3/SDA pin 3, PB2/SCL pin 5, address 0x10'; elif [[ -f "$root/overlay-user/zero2w-dfr0528.dtbo" ]]; then echo 'UPS overlay: installed'; else echo 'UPS overlay: missing'; fi
 	local found=false
 	for path in "$(_ups_dfr_supplies)"/dfr0528-*; do
 		[[ -d "$path" ]] || continue
@@ -54,7 +54,17 @@ function _ups_dfr_validate() {
 	}
 }
 function _ups_dfr_prepare() { _zero2w_overlay_prepare "$@" ups zero2w-dfr0528; }
-function _ups_dfr_change() { _zero2w_overlay_change "$1" ups _ups_dfr_prepare; }
+function _ups_dfr_change() {
+    if declare -F _a733_board >/dev/null && _a733_board; then
+        if [[ $1 == enable ]]; then
+            module_a733_io set dfr0528 on
+        else
+            module_a733_io default dfr0528
+        fi
+    else
+        _zero2w_overlay_change "$1" ups _ups_dfr_prepare
+    fi
+}
 
 function _ups_dfr_select() {
 	local choice output
@@ -76,7 +86,7 @@ function module_ups_dfr0528() {
 		select) _ups_dfr_select ;;
 		status) _ups_dfr_status ;;
 		enable|disable) _ups_dfr_change "$1" ;;
-		help) echo 'module_ups_dfr0528 select|status|enable|disable. Boot controls for installed DFR0528 driver/overlay on Zero 2W; no automatic download or reboot.' ;;
+		help) echo 'module_ups_dfr0528 select|status|enable|disable. Boot controls for installed DFR0528 driver/overlay on Zero 2W or Zero 3W; no automatic download or reboot.' ;;
 		*) echo 'Unknown UPS command.' >&2; return 1 ;;
 	esac
 }

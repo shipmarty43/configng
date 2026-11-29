@@ -18,7 +18,7 @@ _a733_menu() {
     local -a options=() params=()
     data=$(module_a733_io list 2>&1) || { dialog_msgbox 'A733 header' "$data" 14 78; return 1; }
     while IFS=$'\t' read -r key desc; do options+=("$key" "$desc"); done <<< "$data"
-    key=$(dialog_menu 'Orange Pi Zero 3W header' 'Select a physical route. Pin numbers follow the 40-pin header.' 22 82 12 -- "${options[@]}" grid 'Inspect divider grid for a parent clock' camera 'Camera capture and shared PE0' pinctrl-test 'Vendor pin-test IRQ and shared PB6' rollback 'Restore a saved boot configuration') || return 0
+    key=$(dialog_menu 'Orange Pi Zero 3W header' 'Select a physical route. Pin numbers follow the 40-pin header.' 22 82 12 -- "${options[@]}" dfr0528 'DFR0528 battery on TWI0' sx1262-l76k 'Waveshare SX1262 + L76K on SPI3 and UART0' grid 'Inspect divider grid for a parent clock' camera 'Camera capture and shared PE0' pinctrl-test 'Vendor pin-test IRQ and shared PB6' rollback 'Restore a saved boot configuration') || return 0
     case "$key" in
         rollback)
             options=()
@@ -40,6 +40,10 @@ _a733_menu() {
             esac
             rm -f -- "$file"
             return ;;
+        dfr0528) _ups_dfr_select; return ;;
+        sx1262-l76k)
+            action=$(dialog_menu 'Waveshare SX1262 / L76K' 'SPI3 GPIO CS on pin 40. UART0 pins 8/10 move from the Linux console to GNSS. The vendor pin test is disabled. Bootloader output may persist. Changes apply on reboot.' 16 78 3 -- enable 'Enable shield and move console to display' disable 'Remove shield and restore previous Linux console' check 'Check live UART0 before starting gpsd') || return 0
+            case "$action" in enable) params=(set sx1262-l76k on) ;; disable) params=(default sx1262-l76k) ;; check) params=(gnss-ready) ;; esac ;;
         pinctrl-test)
             action=$(dialog_menu 'Vendor pin test and PB6' 'The vendor test device uses PB6 as a wake IRQ. CS3 needs exclusive use of pin 35.' 15 78 2 -- release 'Disable the vendor test device at next boot' default 'Restore base pin-test setting') || return 0
             if [[ $action == release ]]; then params=(set pinctrl-test release); else params=(default pinctrl-test); fi ;;
@@ -103,7 +107,7 @@ module_a733_io() {
     root=$(_ups_dfr_boot)
     case "$action" in
         select) _a733_menu ;;
-        grid) _a733_io_cli "$root/armbianEnv.txt" "$@";;
+        grid|gnss-ready) _a733_io_cli "$root/armbianEnv.txt" "$@";;
         list) _a733_io_cli "$root/armbianEnv.txt" list ;;
         save|show|forget) _a733_uart_cli "$@" ;;
         backups) for folder in "$root"/armbianEnv.txt.a733-io-backups/change.*; do [[ ! -d $folder ]] || echo "${folder##*/}"; done ;;
@@ -111,6 +115,15 @@ module_a733_io() {
             [[ -f $root/boot.scr && ! -e $root/extlinux/extlinux.conf ]] &&
                 grep -aFq 'armbianEnv.txt' "$root/boot.scr" &&
                 grep -aFq 'overlay-user/${overlay_file}.dtbo' "$root/boot.scr" || { echo 'Unrecognized Armbian overlay boot route.' >&2; return 1; }
+            if [[ $action == set && ${2:-} == dfr0528 ]]; then
+                _ups_dfr_driver || { echo 'Install the DFR0528 driver for the current kernel first.' >&2; return 1; }
+            fi
+            if [[ $action == set && ${2:-} == sx1262-l76k ]]; then
+                local marker
+                for marker in 'setenv consoleargs "console=tty1"' 'if test "${earlycon}" = "on"' '${consoleargs}' '${extraargs}'; do
+                    grep -aFq "$marker" "$root/boot.scr" || { echo 'Unsupported UART console boot script.' >&2; return 1; }
+                done
+            fi
             _zero2w_overlay_change "$action" a733-io _a733_prepare "${2:-}" ;;
         *) return 2 ;;
     esac

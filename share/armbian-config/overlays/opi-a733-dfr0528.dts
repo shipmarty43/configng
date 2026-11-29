@@ -1,0 +1,16 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+    fragment@0 {
+        target-path = "/soc@3000000/twi@2510000";
+        __overlay__ {
+            #address-cells = <1>;
+            #size-cells = <0>;
+            ups@10 {
+                compatible = "dfrobot,dfr0528";
+                reg = <0x10>;
+            };
+        };
+    };
+};

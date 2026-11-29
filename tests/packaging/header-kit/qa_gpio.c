@@ -12,9 +12,14 @@ struct bank {
 	DECLARE_BITMAP(output, 352);
 };
 static struct bank banks[2];
+/* QEMU-only input levels: bit 0 = Waveshare BUSY, bit 1 = DIO1. */
+static unsigned int hat_inputs;
+module_param(hat_inputs, uint, 0600);
 static int get(struct gpio_chip *g, unsigned int n) {
 	struct bank *b = gpiochip_get_data(g);
-	return test_bit(n, b->level);
+	if (b == &banks[0] && !test_bit(n, b->output) && (n == 40 || n == 98))
+        return !!(READ_ONCE(hat_inputs) & (n == 40 ? 1 : 2));
+    return test_bit(n, b->level);
 }
 static void set(struct gpio_chip *g, unsigned int n, int value) {
 	struct bank *b = gpiochip_get_data(g);
@@ -34,6 +39,18 @@ static int direction(struct gpio_chip *g, unsigned int n) {
 	struct bank *b = gpiochip_get_data(g);
 	return !test_bit(n,b->output);
 }
+/* Allwinner OF GPIO specifier: bank, line within bank, flags. */
+static int xlate(struct gpio_chip *chip, const struct of_phandle_args *spec, u32 *flags)
+{
+    unsigned int offset;
+    if (spec->args_count != 3 || spec->args[0] >= chip->ngpio / 32 || spec->args[1] >= 32)
+        return -EINVAL;
+    offset = 32 * spec->args[0] + spec->args[1];
+    if (flags)
+        *flags = spec->args[2];
+    return offset;
+}
+
 static int add_bank(int i) {
 	struct bank *b = &banks[i];
 	struct device_node *node;
@@ -49,7 +66,7 @@ static int add_bank(int i) {
 	b->chip = (struct gpio_chip){
 		.parent=&b->pdev->dev, .owner=THIS_MODULE, .base=-1, .label=dev_name(&b->pdev->dev),
 		.ngpio=i ? 64 : 352, .get=get, .set=set, .get_direction=direction,
-		.direction_input=input, .direction_output=output,
+		.direction_input=input, .direction_output=output, .of_xlate=xlate, .of_gpio_n_cells=3,
 	};
 	ret = devm_gpiochip_add_data(&b->pdev->dev,&b->chip,b);
 	if (ret) platform_device_unregister(b->pdev);

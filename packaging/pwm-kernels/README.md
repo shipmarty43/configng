@@ -65,10 +65,10 @@ Build the WiringPi package in the corresponding WiringPi fork. The Zero 3W Trixi
 image requires a library built against an appropriate Debian sysroot.
 
 ```sh
-python3 packaging/pwm-kernels/assemble-kit.py "$KERNEL_KIT" "$CORE_DEB" "$GPIO_DEB"     "$NEW_KIT" "$I2C_RECOVERY_KO" --wiringpi "$WIRINGPI_DEB"
+python3 packaging/pwm-kernels/assemble-kit.py "$KERNEL_KIT" "$CORE_DEB" "$GPIO_DEB"     "$NEW_KIT" "$I2C_RECOVERY_KO" "$DFR0528_KO" --wiringpi "$WIRINGPI_DEB"
 ```
 
-For Zero 2W include the DFR0528 .ko as another positional module. The assembler
+Use DFR0528 and recovery modules built for the selected board kernel ABI. The assembler
 checks module names and vermagic, pairs the kernel with its original version,
 and emits the checksum manifest. The complete kit installs with
 `sudo ./apply.sh install`. Use PWM002 to undo the saved profile and

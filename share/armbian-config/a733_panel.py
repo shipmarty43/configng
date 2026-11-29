@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from itertools import combinations
 import re
 
+import a733_hats as hats
 import a733_io as io
 import a733_lcd as lcd
 import header_gpio
@@ -188,6 +189,13 @@ def pins(tree):
         if port in io.UART_FLOW:
             for pad, signal in zip(io.UART_FLOW[port][0].split(), ("RTS", "CTS")):
                 labels[path, pad] = f"{port_label} {signal}"
+    radio = hats.SPI + "/radio@0"
+    if radio in tree and enabled(tree, radio):
+        labels[hats.SPI, "PB7"] = "SX1262 NSS · CS0"
+        for prop, (bank, line, _) in hats.LINES.items():
+            labels[radio, f"P{chr(65+bank)}{line}"] = "SX1262 " + prop.split("-")[0].upper()
+        labels[DEBUG, "PB9"] = "L76K · UART0 TX"
+        labels[DEBUG, "PB10"] = "L76K · UART0 RX"
     for cs, (pad, _) in io.SPI2_CS.items():
         labels[io.SOC + io.ROUTES["spi2"][0], pad] = f"SPI2 CS{cs}"
     pwm_paths = {pwm.channel("a733", n): ("S_PWM0-2" if n == 22 else f"PWM0-{n}") for n in pwm.A733}
@@ -220,6 +228,8 @@ def inventory(tree, dt=None, devices=None, *, saved_rates=None):
             hz = caps[0] if len(caps) == 1 else None
             selects = io.SPI2_CS if port == "spi2" else SPI3_CS
             pad, pin = selects.get(cs, (None, None))
+            if child == hats.SPI + "/radio@0" and cells(tree[path].get("cs-gpios", b"")) == [*cells(tree[io.PIO]["phandle"]), 1, 7, 1]:
+                pad, pin = "PB7", 40
             row = dict(bus=port.upper(), cs=cs, pin=pin, pad=pad, ceiling_hz=hz,
                        mode=int("spi-cpha" in tree[child]) + 2*int("spi-cpol" in tree[child]),
                        device=", ".join(strings(tree[child].get("compatible", b""))) or child.split("/")[-1])

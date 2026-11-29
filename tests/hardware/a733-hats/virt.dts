@@ -1,0 +1,19 @@
+/dts-v1/;
+/plugin/;
+/ {
+    fragment@0 {
+        target-path = "/";
+        __overlay__ {
+            soc@3000000 {
+                pio: pinctrl@2000000 { gpio-controller; #gpio-cells = <3>; };
+                pinctrl@7025000 { gpio-controller; #gpio-cells = <3>; };
+                spi3: spi@2543000 {
+                    #address-cells = <1>; #size-cells = <0>;
+                    spidev@0 { reg = <0>; }; spidev@1 { reg = <1>; };
+                };
+                uart0: uart@2500000 {};
+                pinctrl_test: pinctrl_test@2000000 {};
+            };
+        };
+    };
+};
