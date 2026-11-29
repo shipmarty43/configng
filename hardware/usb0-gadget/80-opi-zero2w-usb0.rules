@@ -1,0 +1,1 @@
+ACTION=="add", SUBSYSTEM=="udc", KERNELS=="5100000.usb", TEST=="/etc/armbian-config/usb0-function", TAG+="systemd", ENV{SYSTEMD_WANTS}+="opi-zero2w-usb0.service"

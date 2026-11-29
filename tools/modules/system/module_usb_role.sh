@@ -3,12 +3,28 @@ module_options+=(
 	["module_usb_role,maintainer"]="@shipmarty43"
 	["module_usb_role,feature"]="module_usb_role"
 	["module_usb_role,desc"]="USB role diagnostics and Zero 2W USB0 boot role"
-	["module_usb_role,example"]="select status boot restore help"
+	["module_usb_role,example"]="select status boot restore function help"
 	["module_usb_role,status"]="Preview"
 	["module_usb_role,group"]="System"
 	["module_usb_role,help_boot"]="Save USB0 role for next boot on Zero 2W: boot host|device"
 	["module_usb_role,help_restore"]="Restore the original boot environment without rebooting"
 )
+
+function _usb0_function() {
+    python3 -I "${script_dir:-/usr/bin}/../share/armbian-config/usb0_gadget.py" "$@"
+}
+function _usb0_function_menu() {
+    local choice
+    choice=$(dialog_menu 'USB0 device functions' 'Choose the USB interfaces to expose now and after boot.' 19 78 6 -- \
+        off 'Disable managed USB0 functions' acm 'CDC ACM serial' ecm 'CDC ECM Ethernet' ncm 'CDC NCM Ethernet' \
+        acm+ecm 'Serial + ECM Ethernet' acm+ncm 'Serial + NCM Ethernet') || return 0
+    [[ -n $choice ]] || return 0
+    dialog_yesno 'USB0 device functions' "Apply $choice on USB0? Changing the profile reconnects this USB device." 'Apply' 'Cancel' 12 74 --defaultno || return 0
+    local output rc
+    output=$(_usb0_function set "$choice" 2>&1 && _usb0_function status 2>&1) && rc=0 || rc=$?
+    dialog_msgbox 'USB0 device functions' "$output" 16 78
+    return "$rc"
+}
 
 # Path functions allow tests to use an isolated boot tree; never source bootenv.
 function _usb_role_boot_root() { printf '%s\n' /boot; }
@@ -51,7 +67,7 @@ function _usb_role_status() {
 			awk '/^(fdtfile|overlay_prefix|overlays|user_overlays)=/ {print "Boot config: " $0}' "$(_usb_role_boot_root)/armbianEnv.txt"
 		fi
 	fi
-	echo 'Device role enables a controller, not a gadget function. USB serial/network/storage need separate configuration.'
+	if _usb_role_zero2w; then _usb0_function status; fi
 }
 
 # Validate the known Armbian boot route and actually compose the proposed DT.
@@ -186,11 +202,14 @@ function _usb_role_change() (
 )
 function _usb_role_select() {
 	local action output result
-	action=$(dialog_menu 'USB host / device' 'Inspect USB or save the Zero 2W USB0 role for next boot.' 18 78 4 -- \
+    local -a funcs=()
+    if _usb_role_zero2w; then funcs=(function 'USB0 device functions: CDC ACM / ECM / NCM'); fi
+	action=$(dialog_menu 'USB host / device' 'Inspect USB or save the Zero 2W USB0 role for next boot.' 19 80 5 -- \
 		status 'Inspect current USB roles and device controller' host 'USB0: host at next boot' \
-		device 'USB0: device at next boot' restore 'Restore original boot environment') || return 0
+		device 'USB0: device at next boot' restore 'Restore original boot environment' "${funcs[@]}") || return 0
 	case "$action" in
 		status) output=$(_usb_role_status 2>&1) ;;
+        function) _usb0_function_menu; return $? ;;
 		host|device)
 			dialog_yesno 'USB0 boot role' "Save USB0 $action for next boot? Disconnect devices first. Host needs suitable power and an OTG adapter; do not connect two powered hosts. Device needs a data cable to a host and a separate gadget function. USB1 is unchanged. The original boot environment will be saved." 'Save' 'Cancel' 18 78 --defaultno || return 0
 			output=$(_usb_role_change boot "$action" 2>&1) ;;
@@ -206,10 +225,16 @@ function module_usb_role() {
 	case "${1:-help}" in
 		status) _usb_role_status ;;
 		select) _usb_role_select ;;
+        function)
+            case "${2:-status}" in
+                status) [[ $# -le 2 ]] && _usb0_function status ;;
+                off|acm|ecm|ncm|acm+ecm|acm+ncm) [[ $# == 2 ]] && _usb0_function set "$2" ;;
+                *) return 2 ;;
+            esac ;;
 		boot) _usb_role_change boot "${2:-}" ;;
 		restore) _usb_role_change restore ;;
-		help) printf '%s\n' 'module_usb_role status|select|boot host|boot device|restore' \
-			'Boot writes support Zero 2W only; no live role changes or automatic reboot.' \
+		help) printf '%s\n' 'module_usb_role status|select|boot host|boot device|restore|function [status|off|acm|ecm|ncm|acm+ecm|acm+ncm]' \
+			'Boot role changes take effect after reboot. Function changes apply immediately on the peripheral USB0 UDC.' \
 			'Disconnect USB0 devices and verify power/cabling before reboot. Device role is not a gadget function.' ;;
 		*) return 1 ;;
 	esac

@@ -1,0 +1,240 @@
+#!/usr/bin/python3
+"""Manage the Zero 2W USB0 configfs gadget. Physical controller identity comes from OF."""
+import argparse
+import fcntl
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+DT = Path("/sys/firmware/devicetree/base")
+UDCS = Path("/sys/class/udc")
+CONFIGFS = Path("/sys/kernel/config")
+GADGET = CONFIGFS / "usb_gadget/opi-zero2w-usb0"
+RUN = Path("/run/opi-zero2w-usb0")
+SAVED = Path("/etc/armbian-config/usb0-function")
+PROFILES = ("off", "acm", "ecm", "ncm", "acm+ecm", "acm+ncm")
+FUNCTIONS = {"acm.usb0", "ecm.usb0", "ncm.usb0"}
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def text(path):
+    return path.read_text().strip()
+
+
+def set_attr(path, value):
+    # A newline is required for unbinding an active configfs UDC.
+    path.write_text(str(value) + "\n")
+
+
+def saved_profile():
+    profile = text(SAVED) if SAVED.exists() else "off"
+    require(profile in PROFILES, "Invalid saved USB0 profile")
+    return profile
+
+
+def save(profile):
+    if saved_profile() == profile:
+        return
+    if profile == "off":
+        SAVED.unlink()
+    else:
+        SAVED.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=SAVED.parent, delete=False, mode="w") as f:
+            try:
+                f.write(profile + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+                os.replace(f.name, SAVED)
+            finally:
+                Path(f.name).unlink(missing_ok=True)
+    fd = os.open(SAVED.parent, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def usb0(dt, udcs):
+    compat = (dt / "compatible").read_bytes().split(b"\0")
+    require({b"xunlong,orangepi-zero2w", b"allwinner,sun50i-h618"} <= set(compat),
+            "USB0 functions require Orange Pi Zero 2W")
+    node = (dt / "soc/usb@5100000").resolve()
+    if ((node / "dr_mode").read_bytes().rstrip(b"\0") != b"peripheral" or
+            (node / "status").read_bytes().rstrip(b"\0") not in (b"ok", b"okay")):
+        return None
+    matches = []
+    for entry in udcs.glob("*"):
+        device = (entry / "device").resolve()
+        if any((part / "of_node").resolve() == node for part in (device, *device.parents)):
+            matches.append(entry.name)
+    require(len(matches) <= 1, "Ambiguous UDCs for Zero 2W USB0")
+    return matches[0] if matches else None
+
+
+def identity():
+    # Stable across cable reconnects and changes between ECM and NCM.
+    mid = text(Path("/etc/machine-id"))
+    require(len(mid) == 32 and all(c in "0123456789abcdef" for c in mid) and int(mid, 16),
+            "A valid machine-id is required for the USB0 identity")
+    def derive(tag):
+        return hashlib.sha256(("opi-zero2w-usb0:" + tag + ":" + mid).encode()).digest()
+    def mac(tag):
+        return (b"\x02" + derive(tag)[:5]).hex(":")
+    return derive("serial")[:8].hex(), mac("device"), mac("host")
+
+
+def marker():
+    st = GADGET.stat()
+    return f"{st.st_dev}:{st.st_ino}"
+
+
+def inspect(udc):
+    """Return the owned bound profile. Refuse foreign trees before any writes."""
+    if not GADGET.exists():
+        return "off"
+    owner = RUN / "owner"
+    require(owner.is_file() and text(owner) == marker(), "Gadget name is owned by another configuration")
+    cfg = GADGET / "configs/c.1"
+    require(all(p == cfg for p in (GADGET / "configs").iterdir()), "Unexpected gadget configuration")
+    funcs = {p.name for p in (GADGET / "functions").iterdir()}
+    require(funcs <= FUNCTIONS, "Unexpected gadget functions")
+    for folder in (GADGET / "strings", cfg / "strings"):
+        if folder.exists():
+            require(all(p.name == "0x409" for p in folder.iterdir()), "Unexpected gadget language")
+    links = set()
+    if cfg.exists():
+        for p in cfg.iterdir():
+            if p.is_symlink():
+                require(p.name in funcs and p.resolve() == GADGET / "functions" / p.name,
+                        "Unexpected gadget function link")
+                links.add(p.name)
+    bound = text(GADGET / "UDC")
+    if not bound:
+        return "off"
+    require(bound == udc, "Managed gadget is bound outside the selected USB0 controller")
+    profile = "+".join(sorted(n.split(".")[0] for n in links))
+    require(profile in PROFILES and links == funcs, "Unexpected bound USB0 profile")
+    return profile
+
+
+def clear(udc):
+    if not GADGET.exists():
+        return
+    inspect(udc)
+    if text(GADGET / "UDC"):
+        set_attr(GADGET / "UDC", "")
+    cfg = GADGET / "configs/c.1"
+    for name in sorted(FUNCTIONS):
+        if (cfg / name).is_symlink():
+            (cfg / name).unlink()
+    for path in (cfg / "strings/0x409", cfg, *(GADGET / "functions").iterdir(), GADGET / "strings/0x409"):
+        if path.exists():
+            path.rmdir()
+    GADGET.rmdir()
+    (RUN / "owner").unlink()
+
+
+def bind(profile, udc):
+    serial, dev_mac, host_mac = identity()
+    GADGET.mkdir()
+    try:
+        (RUN / "owner").write_text(marker())
+    except OSError:
+        GADGET.rmdir()
+        raise
+    composite = "+" in profile
+    vendor, product = ("0x1d6b", "0x0104") if composite else (
+        "0x0525", "0xa4a7" if profile == "acm" else "0xa4a1")
+    for key, value in (("idVendor", vendor), ("idProduct", product), ("bcdUSB", "0x0200"),
+                       ("bDeviceClass", "0xef" if composite else "0x02"),
+                       ("bDeviceSubClass", 2 if composite else 0), ("bDeviceProtocol", 1 if composite else 0)):
+        set_attr(GADGET / key, value)
+    strings = GADGET / "strings/0x409"
+    strings.mkdir()
+    set_attr(strings / "manufacturer", "Armbian")
+    set_attr(strings / "product", f"Orange Pi Zero 2W USB0 {profile.upper()}")
+    set_attr(strings / "serialnumber", f"{serial}-{profile}")
+    cfg = GADGET / "configs/c.1"
+    cfg.mkdir()
+    (cfg / "strings/0x409").mkdir()
+    set_attr(cfg / "strings/0x409/configuration", profile.upper())
+    for kind in profile.split("+"):
+        func = GADGET / "functions" / (kind + ".usb0")
+        func.mkdir()
+        if kind in ("ecm", "ncm"):
+            set_attr(func / "dev_addr", dev_mac)
+            set_attr(func / "host_addr", host_mac)
+        (cfg / func.name).symlink_to(func)
+    set_attr(GADGET / "UDC", udc)
+
+
+def apply(action, requested):
+    RUN.mkdir(mode=0o700, exist_ok=True)
+    with (RUN / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        udc = usb0(DT, UDCS)
+        saved = saved_profile()
+        profile = saved if action == "restore" else requested
+        if action == "restore" and not udc:
+            return
+        if profile != "off":
+            require(udc, "No peripheral USB0 UDC. Select device role, reboot and check USB0.")
+            subprocess.run(["modprobe", "libcomposite"], check=True)
+            if not os.path.ismount(CONFIGFS):
+                subprocess.run(["mount", "-t", "configfs", "configfs", CONFIGFS], check=True)
+        old = inspect(udc)
+        if old == profile and (old != "off" or not GADGET.exists()):
+            if action == "set":
+                save(profile)
+            return
+        try:
+            clear(udc)
+            if profile != "off":
+                bind(profile, udc)
+            if action == "set":
+                save(profile)
+        except (OSError, ValueError) as exc:
+            try:
+                clear(udc)
+                if old != "off":
+                    bind(old, udc)
+                if action == "set":
+                    save(saved)
+            except (OSError, ValueError) as recovery:
+                raise ValueError(f"USB0 change failed ({exc}); recovery failed ({recovery})") from exc
+            raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("status")
+    sub.add_parser("restore")
+    sub.add_parser("set").add_argument("profile", choices=PROFILES)
+    args = parser.parse_args()
+    if args.action == "status":
+        udc = usb0(DT, UDCS)
+        print("USB0 saved:", saved_profile())
+        print("USB0 UDC:", udc or "unavailable")
+        print("USB0 managed function:", inspect(udc))
+        for p in (GADGET / "functions").glob("*"):
+            if p.name == "acm.usb0":
+                print("USB0 serial: /dev/ttyGS" + text(p / "port_num"))
+            elif p.name in ("ecm.usb0", "ncm.usb0"):
+                print("USB0 network:", text(p / "ifname"))
+    else:
+        apply(args.action, getattr(args, "profile", None))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))

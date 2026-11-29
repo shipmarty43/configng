@@ -116,6 +116,13 @@ def core_files(src, root):
     shutil.copytree(src / "tools/modules/system/runner-cleanup", prefix / "lib/armbian-config/runner-cleanup")
     copy(src / "LICENSE", root / f"usr/share/doc/{CORE}/copyright")
     write(root / "usr/bin/armbian-config-zero2w", '#!/bin/sh\nexec /opt/armbian-config-zero2w/bin/armbian-config "$@"\n', 0o755)
+    usb = src / "hardware/usb0-gadget"
+    if usb.is_dir():
+        unit = usb / "opi-zero2w-usb0.service"
+        write(root / UNITS / unit.name, unit.read_text().replace(
+            "/usr/share/armbian-config/", "/opt/armbian-config-zero2w/share/armbian-config/"))
+        rule = usb / "80-opi-zero2w-usb0.rules"
+        copy(rule, root / "usr/lib/udev/rules.d" / rule.name)
     radio = src / "hardware/sx1262-mode"
     copy(radio / "opi-sx1262-test@.service", root / UNITS / "opi-sx1262-test@.service")
     restore = (radio / "opi-sx1262-restore.service").read_text().replace(

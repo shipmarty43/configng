@@ -76,7 +76,7 @@
                         },
                         {
                             "id": "USBR01",
-                            "description": "Inspect USB and configure USB0 host or device at boot on Orange Pi Zero 2W",
+                            "description": "Configure USB0 boot role and CDC serial/network functions on Orange Pi Zero 2W",
                             "short": "USB host / device",
                             "module": "module_generic",
                             "command": [
@@ -85,7 +85,7 @@
                             "status": "Preview",
                             "author": "@shipmarty43",
                             "condition": "_usb_role_available",
-                            "help": "Inspect roles and UDC; validate and save USB0 boot role with a backup. Device functions require separate configuration."
+                            "help": "Inspect USB roles, save the USB0 boot role, or select ACM serial and ECM/NCM network functions."
                         },
                         {
                             "id": "CTTY01",

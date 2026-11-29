@@ -1,0 +1,8 @@
+[Unit]
+Description=Restore the selected Orange Pi Zero 2W USB0 device functions
+ConditionPathExists=/etc/armbian-config/usb0-function
+RequiresMountsFor=/sys/kernel/config
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/share/armbian-config/usb0_gadget.py restore
