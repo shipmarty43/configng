@@ -51,6 +51,17 @@ The dummy module belongs only in this guest. The [Zero 2W acceptance record](evi
 The optional terminal test uses real dialog and a recording helper: run
 `python3 usb0-gadget/menu-pty.py EXTRACTED_CONFIG_LIB_DIRECTORY` with pexpect installed.
 
+## Cold boot on the clean Resolute image
+
+In two independent qcow2 guests, the complete USB0 kit was installed directly
+or upgraded from the previous header kit. The guest selected ACM + NCM once
+after booting the installed PWM kernel. On the next cold boot and on the stock
+boot after kernel rollback, a passive observer captured the real UDC add event,
+and PID 1's journal confirmed automatic completion of the packaged service.
+The virtual host opened both interfaces and exchanged serial and UDP data
+after each restoration. The saved profile, USB serial and both MAC addresses
+were stable. [Kit manifest and boot evidence](evidence/zero2w-resolute-usb0-kit-2026-11-29.json)
+
 ## Local validation
 
 59 Bats tests passed, including 18 new USB cases. USB fixtures use real `dtc`,

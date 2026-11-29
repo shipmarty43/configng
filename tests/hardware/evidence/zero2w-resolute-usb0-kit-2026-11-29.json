@@ -1,0 +1,172 @@
+{
+  "board": "Orange Pi Zero 2W / H618",
+  "system": "Armbian Community Resolute XFCE arm64",
+  "kernel_abi": "6.18.57-current-sunxi64",
+  "archive": "zero2w-resolute-usb0-offline-arm64.tar",
+  "archive_bytes": 70748160,
+  "sha256": "1157ac021a5944c13ff97d5a689f99134f8d666fbd18b31d9590ddc05e8ad2fa",
+  "clean_image": "Armbian_community_26.11.0-trunk.108_Orangepizero2w_resolute_current_6.18.57_xfce_desktop.img",
+  "clean_image_sha256_before_and_after": "a398fa766ee849ef30f367534aa09d640ea0ff9d11f139a5bf2838e4a17b26fe",
+  "previous_archive_sha256": "bb81a0ba28cf0c65a26a89f234e1accc96be3b6f1f0e10305a25652668e5fbfe",
+  "packages": [
+    {
+      "file": "current/linux-image-current-sunxi64_26.11.0-trunk.108+pwm002.1_arm64.deb",
+      "version": "26.11.0-trunk.108+pwm002.1",
+      "sha256": "07b927e9bbbd1c016f38bb8d82ca2364c225fd8ee4e008af01ff1f88f9ea9ec0"
+    },
+    {
+      "file": "rollback/linux-image-current-sunxi64_26.11.0-trunk.108_arm64.deb",
+      "version": "26.11.0-trunk.108",
+      "sha256": "41ce65cefcb8ea76287553c4104c76b210737d4566dcd2d3f291c863f6c16b28"
+    },
+    {
+      "file": "support/armbian-config-zero2w_0.1~git1473.c1d89517_all.deb",
+      "version": "0.1~git1473.c1d89517",
+      "sha256": "40906d8d3b046d8b123b82bf55bc623278ba25ec17e2b0d955950317d634183c"
+    },
+    {
+      "file": "support/opi-board-helpers-6.18.57-current-sunxi64_0.1~git1473.c1d89517_arm64.deb",
+      "version": "0.1~git1473.c1d89517",
+      "sha256": "174d1876580ccef2ab2933d7f9adca24589654e448df87660dbb415f708355e8"
+    },
+    {
+      "file": "support/opi-header-gpio-modules-6.18.57-current-sunxi64_1.0-1_arm64.deb",
+      "version": "1.0-1",
+      "sha256": "328f35477b08f2650c257a6e05b5c8d1306e15a3715ac644aa633513e5a8d52a"
+    },
+    {
+      "file": "support/wiringpi-orange-gpio_3.20+opi.658.2a5e311e_arm64.deb",
+      "version": "3.20+opi.658.2a5e311e",
+      "sha256": "10761461517fdc7be10b400a8e315ab8232920549b913aa70c35c6d528c028ce"
+    }
+  ],
+  "cases": {
+    "fresh": {
+      "kernel_stock_restored_sha256": "8a1a6efaf6bb72da026eaf3fa807b3b58dc23dfc26f833146f7519930ffa4794",
+      "kernel_pwm_sha256": "876b044fc38a64a4069773f840b92f7c634a8546f158611fc2d33c217d99b725",
+      "boots": [
+        {
+          "phase": "install",
+          "boot_id": "99d7ba38-ecb2-46a7-b493-691d727f45a0",
+          "running_kernel": "26.11.0-trunk.108",
+          "results": [
+            "PASS fresh offline kit install"
+          ]
+        },
+        {
+          "phase": "select",
+          "boot_id": "7e0e5df2-05d6-44cc-b0c6-b1c0aa005256",
+          "running_kernel": "26.11.0-trunk.108+pwm002.1",
+          "results": [
+            "PASS host enumerated ACM+NCM, serial and UDP each exchanged both directions; devnum 2",
+            "PASS ACM+NCM selected once on the booted PWM kernel"
+          ]
+        },
+        {
+          "phase": "downgrade",
+          "boot_id": "3865e194-3976-4213-90fd-f33cd85c0e8e",
+          "running_kernel": "26.11.0-trunk.108+pwm002.1",
+          "results": [
+            "PASS PID 1 journal: start_us=52040280 finished_us=62563622 boot=3865e194-3976-4213-90fd-f33cd85c0e8e",
+            "PASS host enumerated ACM+NCM, serial and UDP each exchanged both directions; devnum 2",
+            "PASS automatic ACM+NCM restore on downgrade, persisted serial/MACs, real udev event and systemd invocation",
+            "PASS byte-identical original kernel restored; ACM+NCM preference preserved"
+          ],
+          "udc": "dummy_udc.1",
+          "systemd_start_monotonic_us": 52040280,
+          "systemd_finish_monotonic_us": 62563622
+        },
+        {
+          "phase": "restored",
+          "boot_id": "13a2ad16-247a-45fb-9bbd-8a5707ae9905",
+          "running_kernel": "26.11.0-trunk.108",
+          "results": [
+            "PASS PID 1 journal: start_us=38659313 finished_us=47437030 boot=13a2ad16-247a-45fb-9bbd-8a5707ae9905",
+            "PASS host enumerated ACM+NCM, serial and UDP each exchanged both directions; devnum 2",
+            "PASS automatic ACM+NCM restore on restored, persisted serial/MACs, real udev event and systemd invocation",
+            "PASS stock boot after rollback, complete installed kit and clean dpkg database"
+          ],
+          "udc": "dummy_udc.1",
+          "systemd_start_monotonic_us": 38659313,
+          "systemd_finish_monotonic_us": 47437030
+        }
+      ]
+    },
+    "upgrade": {
+      "kernel_stock_restored_sha256": "8a1a6efaf6bb72da026eaf3fa807b3b58dc23dfc26f833146f7519930ffa4794",
+      "kernel_pwm_sha256": "876b044fc38a64a4069773f840b92f7c634a8546f158611fc2d33c217d99b725",
+      "boots": [
+        {
+          "phase": "install",
+          "boot_id": "cd8b1f6f-6cdd-4ff3-9041-473ca5eeb3dc",
+          "running_kernel": "26.11.0-trunk.108",
+          "results": [
+            "PASS old kit upgraded to USB0 kit"
+          ]
+        },
+        {
+          "phase": "select",
+          "boot_id": "a7f65185-e196-4c00-a754-c9dee52f04fe",
+          "running_kernel": "26.11.0-trunk.108+pwm002.1",
+          "results": [
+            "PASS host enumerated ACM+NCM, serial and UDP each exchanged both directions; devnum 2",
+            "PASS ACM+NCM selected once on the booted PWM kernel"
+          ]
+        },
+        {
+          "phase": "downgrade",
+          "boot_id": "811961d6-74c1-4a2d-b971-ed3983965adb",
+          "running_kernel": "26.11.0-trunk.108+pwm002.1",
+          "results": [
+            "PASS PID 1 journal: start_us=45043432 finished_us=53147848 boot=811961d6-74c1-4a2d-b971-ed3983965adb",
+            "PASS host enumerated ACM+NCM, serial and UDP each exchanged both directions; devnum 2",
+            "PASS automatic ACM+NCM restore on downgrade, persisted serial/MACs, real udev event and systemd invocation",
+            "PASS byte-identical original kernel restored; ACM+NCM preference preserved"
+          ],
+          "udc": "dummy_udc.1",
+          "systemd_start_monotonic_us": 45043432,
+          "systemd_finish_monotonic_us": 53147848
+        },
+        {
+          "phase": "restored",
+          "boot_id": "c7753643-93e8-4958-9ed7-3c39eeb00ff5",
+          "running_kernel": "26.11.0-trunk.108",
+          "results": [
+            "PASS PID 1 journal: start_us=49071063 finished_us=59545185 boot=c7753643-93e8-4958-9ed7-3c39eeb00ff5",
+            "PASS host enumerated ACM+NCM, serial and UDP each exchanged both directions; devnum 2",
+            "PASS automatic ACM+NCM restore on restored, persisted serial/MACs, real udev event and systemd invocation",
+            "PASS stock boot after rollback, complete installed kit and clean dpkg database"
+          ],
+          "udc": "dummy_udc.1",
+          "systemd_start_monotonic_us": 49071063,
+          "systemd_finish_monotonic_us": 59545185
+        }
+      ]
+    }
+  },
+  "acceptance_commit": "c5a989bf837cdaabf2661a72ac312286642888b8",
+  "boundaries": "Independent qcow2 overlays over the same read-only release image. Four separate QEMU TCG boots per case. Test UDC only in initramfs. No physical SD, modem, RF device, host NIC or USB passthrough.",
+  "compressed_source_sha256": "5aa115e02d367b4a6865832463a6b230c42b3773fe53acbba27b6d93fece0711",
+  "usb_regression": {
+    "stock": [
+      "PASS acm: cdc_acm 513 bytes each way before and after hub port reconnect; devnum 3 -> 4",
+      "PASS ecm: cdc_ether UDP host->gadget 1184 / gadget->host 1186 bytes before and after hub port reconnect; devnum 5 -> 6",
+      "PASS ncm: cdc_ncm UDP host->gadget 1184 / gadget->host 1186 bytes before and after hub port reconnect; devnum 7 -> 8",
+      "PASS acm+ecm: cdc_acm 513 bytes each way, cdc_ether UDP host->gadget 1184 / gadget->host 1186 bytes before and after hub port reconnect; devnum 9 -> 10",
+      "PASS acm+ncm: cdc_acm 513 bytes each way, cdc_ncm UDP host->gadget 1184 / gadget->host 1186 bytes before and after hub port reconnect; devnum 11 -> 12",
+      "PASS busy USB0 refused, failed switch rolled back, saved restore/off, unrelated UDC retained enumeration and ACM exchange",
+      "PASS-USB0-GADGET"
+    ],
+    "PWM": [
+      "PASS acm: cdc_acm 513 bytes each way before and after hub port reconnect; devnum 3 -> 4",
+      "PASS ecm: cdc_ether UDP host->gadget 1184 / gadget->host 1186 bytes before and after hub port reconnect; devnum 5 -> 6",
+      "PASS ncm: cdc_ncm UDP host->gadget 1184 / gadget->host 1186 bytes before and after hub port reconnect; devnum 7 -> 8",
+      "PASS acm+ecm: cdc_acm 513 bytes each way, cdc_ether UDP host->gadget 1184 / gadget->host 1186 bytes before and after hub port reconnect; devnum 9 -> 10",
+      "PASS acm+ncm: cdc_acm 513 bytes each way, cdc_ncm UDP host->gadget 1184 / gadget->host 1186 bytes before and after hub port reconnect; devnum 11 -> 12",
+      "PASS busy USB0 refused, failed switch rolled back, saved restore/off, unrelated UDC retained enumeration and ACM exchange",
+      "PASS-USB0-GADGET"
+    ]
+  },
+  "installation_note": "Boot the newly installed kernel before first configuring USB0. The shared kernel release string does not make pre-reboot stock kernel and replaced PWM modules interchangeable.",
+  "board_dtb_sha256": "4b90c01af0137b2297fb7243f200c5b32c33ce7e9b0e3d15fbde8c9733363758"
+}
