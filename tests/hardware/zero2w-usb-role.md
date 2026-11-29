@@ -19,9 +19,35 @@ image's existing `usb0-host` overlay, preserving unrelated overlay names. The
 resulting tree must have the requested USB0 role and unchanged USB1 controller
 status. There is no live role-switch fallback or Android sysfs/MMIO access.
 
-Device/client role is **not a gadget function**: ACM serial, ECM/NCM networking,
-and mass storage remain separate work. There is no automatic login, network
-address assignment, raw-disk sharing or modification of existing gadgets.
+## USB0 device functions
+
+USBR01 offers off, ACM serial, ECM Ethernet, NCM Ethernet, ACM + ECM and
+ACM + NCM. The same selector is available through `module_usb_role function`.
+The configfs manager verifies the live peripheral role and the nearest OF node
+of the UDC. It serializes changes and records ownership of its configfs
+directory in /run. It checks the tree before unbinding, retains the previous
+selection after a failed switch, and restores the saved function on UDC add.
+Existing gadgets stay with their owners. Network profiles expose Ethernet
+without adding routes, DHCP, forwarding or changes to NetworkManager.
+
+## ARM64 USB bus twin
+
+The [runner](usb0-gadget/run.sh) boots the distribution kernel on QEMU virt
+with no external NIC or USB passthrough. It loads Linux dummy_hcd and the
+distribution's real gadget functions and host class drivers. The fixture maps
+the second emulated UDC to USB0's OF node. A foreign ACM gadget owns the first
+controller throughout. The test invokes the packaged module and verifies all
+five active profiles using host class descriptors, driver binding, 513-byte
+binary serial messages and distinct UDP payloads in separate network namespaces.
+It removes and reapplies power to the selected virtual hub port; host
+enumeration and bidirectional traffic must succeed each time. It also checks a
+busy UDC, name collision, idempotence, config write failure and restoration
+via the packaged service command after discarding volatile gadget state.
+
+Build dummy_hcd against the matching ARM64 kernel headers with
+`usb0-gadget/build-dummy.sh KERNEL_SOURCE PREPARED_HEADERS NEW_BUILD_DIRECTORY`.
+Run `usb0-gadget/run.sh KERNEL_DEB QA_DUMMY_MODULE PYTHON_BUSYBOX_INITRAMFS CONFIG_DEB NEW_WORKDIR`.
+The dummy module belongs only in this guest.
 
 ## Local validation
 

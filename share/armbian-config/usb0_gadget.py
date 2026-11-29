@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Manage the Zero 2W USB0 configfs gadget. Physical controller identity comes from OF."""
 import argparse
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import os
@@ -48,6 +49,7 @@ def save(profile):
         SAVED.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=SAVED.parent, delete=False, mode="w") as f:
             try:
+                os.fchmod(f.fileno(), 0o644)
                 f.write(profile + "\n")
                 f.flush()
                 os.fsync(f.fileno())
@@ -72,7 +74,9 @@ def usb0(dt, udcs):
     matches = []
     for entry in udcs.glob("*"):
         device = (entry / "device").resolve()
-        if any((part / "of_node").resolve() == node for part in (device, *device.parents)):
+        origin = next((part / "of_node" for part in (device, *device.parents)
+                       if (part / "of_node").exists()), None)
+        if origin and origin.resolve() == node:
             matches.append(entry.name)
     require(len(matches) <= 1, "Ambiguous UDCs for Zero 2W USB0")
     return matches[0] if matches else None
@@ -141,8 +145,8 @@ def clear(udc):
     (RUN / "owner").unlink()
 
 
-def bind(profile, udc):
-    serial, dev_mac, host_mac = identity()
+def bind(profile, udc, ids):
+    serial, dev_mac, host_mac = ids
     GADGET.mkdir()
     try:
         (RUN / "owner").write_text(marker())
@@ -175,21 +179,43 @@ def bind(profile, udc):
     set_attr(GADGET / "UDC", udc)
 
 
+@contextmanager
+def locked(*, write):
+    if write:
+        RUN.mkdir(mode=0o755, exist_ok=True)
+    path = RUN / "lock"
+    try:
+        stream = path.open("a" if write else "r")
+    except FileNotFoundError:
+        if write:
+            raise
+        # A status read before the first selection creates no runtime files.
+        yield
+        return
+    with stream:
+        fcntl.flock(stream, fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+        yield
+
+
 def apply(action, requested):
-    RUN.mkdir(mode=0o700, exist_ok=True)
-    with (RUN / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with locked(write=True):
         udc = usb0(DT, UDCS)
         saved = saved_profile()
         profile = saved if action == "restore" else requested
         if action == "restore" and not udc:
             return
+        ids = None
         if profile != "off":
             require(udc, "No peripheral USB0 UDC. Select device role, reboot and check USB0.")
-            subprocess.run(["modprobe", "libcomposite"], check=True)
+            ids = identity()
+            for module in ["libcomposite", *("usb_f_" + name for name in profile.split("+"))]:
+                subprocess.run(["modprobe", module], check=True)
             if not os.path.ismount(CONFIGFS):
                 subprocess.run(["mount", "-t", "configfs", "configfs", CONFIGFS], check=True)
         old = inspect(udc)
+        if old == "off" and profile != "off":
+            owner = text(UDCS / udc / "function")
+            require(not owner, f"USB0 UDC {udc} already serves {owner}")
         if old == profile and (old != "off" or not GADGET.exists()):
             if action == "set":
                 save(profile)
@@ -197,14 +223,14 @@ def apply(action, requested):
         try:
             clear(udc)
             if profile != "off":
-                bind(profile, udc)
+                bind(profile, udc, ids)
             if action == "set":
                 save(profile)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, KeyboardInterrupt) as exc:
             try:
                 clear(udc)
                 if old != "off":
-                    bind(old, udc)
+                    bind(old, udc, ids or identity())
                 if action == "set":
                     save(saved)
             except (OSError, ValueError) as recovery:
@@ -220,15 +246,19 @@ def main():
     sub.add_parser("set").add_argument("profile", choices=PROFILES)
     args = parser.parse_args()
     if args.action == "status":
-        udc = usb0(DT, UDCS)
-        print("USB0 saved:", saved_profile())
-        print("USB0 UDC:", udc or "unavailable")
-        print("USB0 managed function:", inspect(udc))
-        for p in (GADGET / "functions").glob("*"):
-            if p.name == "acm.usb0":
-                print("USB0 serial: /dev/ttyGS" + text(p / "port_num"))
-            elif p.name in ("ecm.usb0", "ncm.usb0"):
-                print("USB0 network:", text(p / "ifname"))
+        with locked(write=False):
+            udc = usb0(DT, UDCS)
+            print("USB0 saved:", saved_profile())
+            print("USB0 UDC:", udc or "unavailable")
+            if udc:
+                for field in ("state", "current_speed", "function"):
+                    print(f"USB0 {field}:", text(UDCS / udc / field) or "none")
+            print("USB0 managed function:", inspect(udc))
+            for p in (GADGET / "functions").glob("*"):
+                if p.name == "acm.usb0":
+                    print("USB0 serial: /dev/ttyGS" + text(p / "port_num"))
+                elif p.name in ("ecm.usb0", "ncm.usb0"):
+                    print("USB0 network:", text(p / "ifname"))
     else:
         apply(args.action, getattr(args, "profile", None))
 

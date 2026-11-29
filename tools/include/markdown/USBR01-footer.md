@@ -18,9 +18,29 @@ power; device connects to a host with a data cable. Role selection does not mana
 VBUS, negotiate Type-C power, or make two power supplies safe to connect together.
 With UPS power and a modem/hub on USB1, leave USB1 cabling unchanged during testing.
 
-Device role alone does not enumerate as a COM port, network adapter or disk.
-Those require a separate gadget function; this module does not bind/unbind
-existing gadgets or export storage.
+In the live device role, **USB0 device functions** selects CDC ACM serial,
+CDC ECM or NCM Ethernet, or ACM together with either network function. The
+selection applies to the UDC at `/soc/usb@5100000`. Changing composition
+disconnects and re-enumerates this device. The same selection keeps its
+connection. An occupied controller or foreign gadget stays with its owner.
+
+```sh
+armbian-config --api module_usb_role function status
+armbian-config --api module_usb_role function acm
+armbian-config --api module_usb_role function ecm
+armbian-config --api module_usb_role function ncm
+armbian-config --api module_usb_role function acm+ecm
+armbian-config --api module_usb_role function acm+ncm
+armbian-config --api module_usb_role function off
+```
+
+Status identifies the gadget TTY and network interface. ACM exposes a byte
+stream (`ttyGS*` on the board, `ttyACM*` on a Linux host). ECM/NCM expose
+Ethernet interfaces with stable, board-specific local MAC addresses. Address
+assignment and login services are separate from USB function selection.
+The boot preference is stored in `/etc/armbian-config/usb0-function`.
+A UDC add rule restores it when USB0 starts in peripheral mode. Selecting
+`off` releases the managed functions and removes the preference.
 
 The preview boot backend requires an explicit
 `fdtfile=allwinner/sun50i-h618-orangepi-zero2w.dtb`,

@@ -1,0 +1,5 @@
+#!/bin/bash
+script_dir=/opt/armbian-config-zero2w/bin
+declare -A module_options menu_options
+source "$script_dir/../lib/armbian-config/config.system.sh" || exit 1
+module_usb_role "$@"

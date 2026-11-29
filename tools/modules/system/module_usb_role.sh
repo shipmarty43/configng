@@ -2,7 +2,7 @@ module_options+=(
 	["module_usb_role,author"]="@shipmarty43"
 	["module_usb_role,maintainer"]="@shipmarty43"
 	["module_usb_role,feature"]="module_usb_role"
-	["module_usb_role,desc"]="USB role diagnostics and Zero 2W USB0 boot role"
+	["module_usb_role,desc"]="USB0 boot role and CDC device functions on Orange Pi Zero 2W"
 	["module_usb_role,example"]="select status boot restore function help"
 	["module_usb_role,status"]="Preview"
 	["module_usb_role,group"]="System"
@@ -198,7 +198,7 @@ function _usb_role_change() (
 	mv -f -- "$tmp" "$file" || return 1
 	tmp=''; sync -f "$file" || return 1
 	printf 'USB0 %s saved for NEXT BOOT. Live USB is unchanged.\n' "$role"
-	echo 'Check USB0 cabling and power before reboot. Device mode alone does not create a USB gadget.'
+	echo 'Check USB0 cabling and power before reboot. Then use the USB0 device functions menu.'
 )
 function _usb_role_select() {
 	local action output result

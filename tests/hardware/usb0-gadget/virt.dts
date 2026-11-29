@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/dts-v1/;
+/plugin/;
+&{/} {
+	model = "Zero 2W USB0 dummy-hcd fixture";
+	compatible = "linux,dummy-virt", "xunlong,orangepi-zero2w", "allwinner,sun50i-h618";
+	qa-unrelated-udc {};
+	soc {
+		usb@5100000 { status = "okay"; dr_mode = "peripheral"; };
+	};
+};

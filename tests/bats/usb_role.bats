@@ -47,9 +47,10 @@ DTS
 }
 
 @test 'USB: status separates live DT, UDC and boot environment without writes' {
+	_usb0_function() { [[ $1 == status ]] && echo 'USB0 saved: off'; }
 	run module_usb_role status
 	[ "$status" -eq 0 ]
-	[[ "$output" == *'peripheral'* && "$output" == *'not attached'* && "$output" == *'not a gadget function'* ]]
+	[[ "$output" == *'peripheral'* && "$output" == *'not attached'* && "$output" == *'USB0 saved: off'* ]]
 	cmp "$USB_ROOT/armbianEnv.txt" "$USB_ROOT/original"
 	[ ! -e "$USB_ROOT/armbianEnv.txt.usb-role-backup" ]
 }
@@ -225,4 +226,35 @@ DTS
 	[[ "$output" == *'changed during validation'* ]]
 	grep -qx 'verbosity=7' "$USB_ROOT/armbianEnv.txt"
 	grep -qx 'overlays=unrelated' "$USB_ROOT/armbianEnv.txt"
+}
+
+@test 'USB: function API passes only the six supported profiles to the USB0 helper' {
+    _usb0_function() { echo "$*"; }
+    for profile in off acm ecm ncm acm+ecm acm+ncm; do
+        run module_usb_role function "$profile"
+        [ "$status" -eq 0 ] && [ "$output" = "set $profile" ]
+    done
+    run module_usb_role function
+    [ "$status" -eq 0 ] && [ "$output" = status ]
+    for profile in hid mass_storage ecm+ncm; do
+        run module_usb_role function "$profile"
+        [ "$status" -ne 0 ] && [ -z "$output" ]
+    done
+    run module_usb_role function ncm extra
+    [ "$status" -ne 0 ]
+}
+
+@test 'USB: device functions menu applies a choice and cancellation keeps the current profile' {
+    dialog_menu() {
+        if [[ $1 == 'USB host / device' ]]; then echo function; else echo acm+ncm; fi
+    }
+    dialog_msgbox() { echo "$2"; }
+    dialog_yesno() { return 0; }
+    _usb0_function() { echo "$*" >> "$BATS_TEST_TMPDIR/requests"; echo "$*"; }
+    run module_usb_role select
+    [ "$status" -eq 0 ] && [[ "$output" == *'set acm+ncm'* ]]
+    [ "$(cat "$BATS_TEST_TMPDIR/requests")" = $'set acm+ncm\nstatus' ]
+    dialog_yesno() { return 1; }
+    run module_usb_role select
+    [ "$status" -eq 0 ] && [ "$(wc -l < "$BATS_TEST_TMPDIR/requests")" -eq 2 ]
 }

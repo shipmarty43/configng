@@ -286,6 +286,8 @@ def main():
             core_deps += ", device-tree-compiler"
         if (src / "hardware/h616-io/80-opi-zero2w-uart.rules").exists():
             core_deps += ", udev"
+        if (src / "hardware/usb0-gadget").is_dir():
+            core_deps += ", kmod, mount"
         package(build / CORE, CORE, version, "all", core_deps,
                 rev, "Modular Orange Pi Zero 2W Armbian configurator", out, env)
 

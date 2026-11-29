@@ -1,0 +1,15 @@
+#!/bin/busybox sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin PYTHONDONTWRITEBYTECODE=1
+/bin/busybox --install -s /bin
+(
+    set -ex
+    mount -t proc proc /proc
+    mount -t sysfs sys /sys
+    mount -t devtmpfs dev /dev
+    mkdir -p /run /tmp
+    for module in configfs libcomposite usb_f_acm usb_f_ecm usb_f_ncm cdc_acm cdc_ether cdc_ncm; do modprobe "$module"; done
+    modprobe dummy_hcd num=2
+    mount -t configfs configfs /sys/kernel/config
+    python3 -IBu /qa/exchange.py
+) && echo PASS-USB0-GADGET || echo FAIL-USB0-GADGET
+poweroff -f
