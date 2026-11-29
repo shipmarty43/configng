@@ -56,6 +56,10 @@ test -d /sys/module/pwm_fan
 modprobe -r pwm-fan
 echo "pwm-fan loaded and unloaded on the running kernel"
 if [[ -f input/profile.sh ]]; then . input/profile.sh; fi
+if [[ -f input/waveshare-lifecycle.sh ]]; then
+    source input/waveshare-lifecycle.sh
+    exit 0
+fi
 if [[ $phase == before || $phase == install ]]; then
     ! symbols || exit 1
     verify_pkg "$original" "$stocksha"

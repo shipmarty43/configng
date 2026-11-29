@@ -25,6 +25,9 @@ if [[ $candidate != before ]]; then
 fi
 echo "$board $pkg $rel $orig $new $stocksha $expected" > "$w/input/manifest"
 dt_args=()
+if [[ -n ${WS_QA_PREVIOUS:-}${WS_QA_ADAPTER:-} ]]; then
+    : "${PWM_CONFIG_KIT:?supply the extracted Zero 3W kit}" "${WS_QA_PREVIOUS:?supply the previous companion}" "${WS_QA_ADAPTER:?supply the I2C fixture}"
+fi
 if [[ -n ${PWM_CONFIG_KIT:-} ]]; then
     [[ $candidate != before ]]
     kit=$(realpath "$PWM_CONFIG_KIT")
@@ -60,6 +63,26 @@ if [[ -n ${PWM_CONFIG_KIT:-} ]]; then
             fdtput "$w/virt.dtb" "$addr" gpio-controller
         done
     fi
+    if [[ -n ${WS_QA_PREVIOUS:-} ]]; then
+        [[ $board == orangepizero3w && -f ${WS_QA_ADAPTER:?supply the RAM-only Waveshare adapter} ]]
+        ws="$here/../../hardware/waveshare-16239-modules"
+        cp "$WS_QA_PREVIOUS" "$w/input/waveshare-previous.deb"
+        cp "$WS_QA_ADAPTER" "$w/input/qa_ws_i2c.ko"
+        cp "$here/../header-kit/waveshare-lifecycle.sh" "$ws/check-input.py" "$w/input/"
+        # The board validator sees the virt machine and inactive header controllers.
+        # Apply the actual package DTBO to symbolic stubs only for the selected boot.
+        parent=/soc@3000000
+        fdtget -p "$w/virt.dtb" "$parent" >/dev/null 2>&1 || fdtput -c "$w/virt.dtb" "$parent"
+        for node in spi@2542000 spi@2543000 twi@2512000 twi@2513000; do
+            fdtput -c "$w/virt.dtb" "$parent/$node"; fdtput -t s "$w/virt.dtb" "$parent/$node" status disabled
+        done
+        dpkg-deb -x "$kit"/support/opi-zero3w-waveshare-16239_*.deb "$w/lcd-support"
+        (cd "$w/lcd-support/boot/dtb-$rel/allwinner/overlay" && sha256sum sun60i-a733-waveshare-16239.dtbo) > "$w/input/lcd-dtbo.sha256"
+        dtc -q -@ -I dts -O dtb -o "$w/endpoints.dtbo" "$ws/virt-endpoints.dts"
+        fdtoverlay -i "$w/virt.dtb" -o "$w/with-lcd.dtb" "$w/endpoints.dtbo" \
+            "$w/lcd-support/boot/dtb-$rel/allwinner/overlay/sun60i-a733-waveshare-16239.dtbo"
+        fdtput -t s "$w/with-lcd.dtb" /panel-waveshare-16239 status disabled
+    fi
     dt_args=(-dtb "$w/virt.dtb")
 fi
 cp "$here/init" "$w/early/init"; chmod 755 "$w/early/init"
@@ -72,6 +95,9 @@ mke2fs -q -F -t ext4 -m0 -L PWM_INPUT -d "$w/input" "$w/input.ext4"
 truncate -s 128M "$w/result.ext4"; mke2fs -q -F -t ext4 -m0 -L PWM_RESULT "$w/result.ext4"
 kernel="$w/stock.Image"
 for phase in "${phases[@]}"; do
+    if [[ -f $w/with-lcd.dtb ]]; then
+        dt_args=(-dtb "$w/virt.dtb"); [[ $phase != downgrade ]] || dt_args=(-dtb "$w/with-lcd.dtb")
+    fi
     timeout --kill-after=15s "${PWM_VM_TIMEOUT:-35m}" "$q" -no-user-config -nodefaults -machine virt,gic-version=3 \
         -accel tcg,thread=multi,tb-size=48 -cpu cortex-a55 -smp 2 -m 896M -nic none -display none -monitor none -no-reboot \
         -serial none -chardev "file,id=c,path=$w/$phase.serial" -device pci-serial,chardev=c \

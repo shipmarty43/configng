@@ -84,3 +84,37 @@ belong on the test input disk only. The reboot check compares every boot
 assignment and comment and the contents of the PWM overlays. Armbian may
 reappend the usbstoragequirks assignment during boot. The test preserves that
 distinction while checking the selected profile, the fan levels and rollback.
+
+### Zero 3W offline kit with Waveshare 16239
+
+Pass `--waveshare /path/to/opi-zero3w-waveshare-16239_*_arm64.deb` (a single
+resolved file) to `assemble-kit.py` to put the companion in `support/`. Archive
+the resulting board directory. On the board, check its `SHA256SUMS` and run
+`sudo ./apply.sh install` from that directory. Selecting MIPI LCD in BUS002 is
+a separate boot setting. The kit also contains the original kernel for
+`./apply.sh rollback-kernel`.
+
+For the clean-image acceptance run, extract that archive and set
+`PWM_CONFIG_KIT` to the extracted board directory. Set `WS_QA_PREVIOUS` to
+the previously released companion DEB and `WS_QA_ADAPTER` to the RAM-only
+adapter built below. Then use the Zero 3W `check-image.sh` invocation above.
+This mode uses the existing ECAM test module and static ARM64 BusyBox.
+It exercises a fresh install, selected package upgrade, active removal,
+reinstall, purge and a final stock boot with the LCD disabled.
+
+```sh
+mkdir "$QA_BUILD"
+cp tests/hardware/waveshare-16239-modules/qa_ws_i2c.c "$QA_BUILD/"
+echo 'obj-m := qa_ws_i2c.o' > "$QA_BUILD/Makefile"
+make -j2 -C "$KERNEL_HEADERS" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- M="$QA_BUILD" modules
+export WS_QA_ADAPTER="$QA_BUILD/qa_ws_i2c.ko"
+```
+
+Only the guest receives that adapter. In the selected boot the harness applies
+the shipped DTBO to QEMU fixup targets and exposes its two real TWI12 child
+descriptions to the Linux I²C core. The adapter models the ATtiny register
+file and the touch controller's reports. The userspace test writes to Linux
+backlight, observes register 0x86 and counter changes, and reads press, move
+and release frames from the bound touchscreen's evdev node. The DSI panel
+itself stays disabled on virt. Physical light output, touch calibration and
+display timing require the panel and adapter.

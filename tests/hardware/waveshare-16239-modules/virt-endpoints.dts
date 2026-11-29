@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/dts-v1/;
+/plugin/;
+/* Only TWI12 is a running model. Supply the board overlay's fixup targets
+ * on virt without binding any real display host, TCON, PHY or touch driver. */
+&{/} {
+	twi12: qa-twi12 {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		touchscreen: touchscreen@14 { reg = <0x14>; status = "disabled"; };
+	};
+	dlcd1: qa-tcon {};
+	dsi1: qa-dsi {};
+	dsi1combophy: qa-phy {};
+	panel_output_0: qa-panel-output {};
+};
