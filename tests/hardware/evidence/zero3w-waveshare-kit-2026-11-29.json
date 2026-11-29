@@ -1,0 +1,101 @@
+{
+  "date": "2026-11-29",
+  "board": "Orange Pi Zero 3W / A733",
+  "distribution": "Debian Trixie Minimal ARM64",
+  "archive": "zero3w-trixie-header-offline-arm64.tar",
+  "sha256": "5f21746bdadb78e10d1f82536efc850210f1c6e3ffde4b12efc19c55575c553d",
+  "archive_bytes": 37509120,
+  "clean_image": "Armbian_26.11.3_Orangepizero3w_trixie_vendor_6.6.98_minimal.img.xz",
+  "compressed_sha256": "29a1cef22a0ccee24bfe1e466c7f1aef4b29e1910e99d32b35359ea27c230756",
+  "raw_sha256_before_and_after": "8d405be165fc648d41bc2a661a04c8a6372efc1c70b371dca1020efc6bf69596",
+  "kernel_release": "6.6.98-vendor-sun60iw2",
+  "kernel_boot_sequence": [
+    "26.11.3",
+    "26.11.3+pwm002.1",
+    "26.11.3"
+  ],
+  "kernel_stock_and_restored_sha256": "cb0eb7837725f746d534f17c2deca2e1d7033a32a6317ce5bf2b80901d615fa7",
+  "kernel_pwm_sha256": "bd2e709f76b8fee5bfc40fb6c8aae20e8d3c615e56615d87f8bc6feabc382f3f",
+  "configurator_commit": "8b88f5da8337f554b7ef6a9759f2831a1ef125f6",
+  "acceptance_commit": "6daf2bd07a8ee9017494e754856915f9f0059f31",
+  "previous_lcd_deb": {
+    "name": "opi-zero3w-waveshare-16239_0.1+6.6.98-2_arm64.deb",
+    "version": "0.1+6.6.98-2",
+    "sha256": "137adb1d9668dae19596136cebb1f152dd6deb8e0c8ab754442e364246ec4c57"
+  },
+  "packages": [
+    {
+      "file": "current/linux-image-vendor-sun60iw2_26.11.3+pwm002.1_arm64.deb",
+      "version": "26.11.3+pwm002.1",
+      "sha256": "91b13614c681045f075b7bcdd34435afec7f5df66e50c16037bde3d3534b080b"
+    },
+    {
+      "file": "rollback/linux-image-vendor-sun60iw2_26.11.3_arm64.deb",
+      "version": "26.11.3",
+      "sha256": "e0b0a9d93879f40e360df6152162fbcea3805846bed833a72d53e0d9f9d33412"
+    },
+    {
+      "file": "support/armbian-config-zero2w_0.1~git1466.8b88f5da_all.deb",
+      "version": "0.1~git1466.8b88f5da",
+      "sha256": "f7a36a3dd53cc0b0fb904e0516fe80a6b6fedab901d0d757548f95be23c0f98d"
+    },
+    {
+      "file": "support/opi-board-helpers-6.6.98-vendor-sun60iw2_0.1~git1466.8b88f5da_arm64.deb",
+      "version": "0.1~git1466.8b88f5da",
+      "sha256": "98c77febb2ce2715872725e2a9aeb2af7c35c62922547d5cb2f49f279f5f3f92"
+    },
+    {
+      "file": "support/opi-header-gpio-modules-6.6.98-vendor-sun60iw2_1.0-1_arm64.deb",
+      "version": "1.0-1",
+      "sha256": "2fb1d13b1dc1047c77535ead49d2b87b3543bcc7a9a23e2c796a54301dfab13d"
+    },
+    {
+      "file": "support/opi-zero3w-waveshare-16239_0.1+6.6.98-3_arm64.deb",
+      "version": "0.1+6.6.98-3",
+      "sha256": "2c569142a7279dc1469d5b01dba770c1bf71beb26145883a4ff0967473d0ffd5"
+    },
+    {
+      "file": "support/wiringpi-orange-gpio_3.20+opi.660.fc1a92b6_arm64.deb",
+      "version": "3.20+opi.660.fc1a92b6",
+      "sha256": "7e67366741f72bed4ada380f44be753370584955171e0278287d6ca34d392149"
+    }
+  ],
+  "phases": {
+    "install": [
+      "PASS clean Trixie fresh install/remove 0.1+6.6.98-3 and selected upgrade 0.1+6.6.98-2 -> 0.1+6.6.98-3 through offline kit"
+    ],
+    "downgrade": [
+      "PASS bound production I2C drivers 0-0045 0-0038",
+      "PASS brightness 0 -> ATtiny 0x45 register 0x86 = 0",
+      "PASS brightness 17 -> ATtiny 0x45 register 0x86 = 17",
+      "PASS brightness 128 -> ATtiny 0x45 register 0x86 = 128",
+      "PASS brightness 255 -> ATtiny 0x45 register 0x86 = 255",
+      "PASS brightness 0 -> ATtiny 0x45 register 0x86 = 0",
+      "PASS evdev event0 press ABS_MT_POSITION_X/Y 662/387",
+      "PASS evdev event0 move ABS_MT_POSITION_X/Y 179/91",
+      "PASS evdev release ABS_MT_TRACKING_ID=-1 BTN_TOUCH=0 SYN_REPORT",
+      "PASS active removal, independent clocks, working panel state, purge and reinstall"
+    ],
+    "restored": [
+      "PASS restored stock boot without LCD, stable SPI3 clocks and clean dpkg database"
+    ]
+  },
+  "panel_after_active_removal": {
+    "buses": [
+      "SPI3"
+    ],
+    "mipi_lcd": "Выключен",
+    "i2c_clocks": {
+      "twi2": {
+        "hz": 100000,
+        "saved": true
+      },
+      "twi3": {
+        "hz": 400000,
+        "saved": true
+      }
+    }
+  },
+  "archive_input": "Extracted the tested archive onto a read-only guest input disk; qcow2 over the verified clean image. QEMU virt TCG, 896 MiB, two vCPUs, no network.",
+  "peripheral_test": "Register-level TWI12 model only in the test guest. Real packaged Linux drivers, backlight sysfs, evdev. No physical display, RF or working SD."
+}

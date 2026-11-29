@@ -51,3 +51,9 @@ corners, and recovery after blanking or suspend.
 Run `tests/hardware/waveshare-16239-modules/run.sh KERNEL_IMAGE MODULE_DIRECTORY`
 to load and unload both packaged modules in a 384 MiB offline QEMU guest.
 Set `QEMU` to the qemu-system-aarch64 executable when it is outside PATH.
+
+The [clean Trixie acceptance record](../../tests/hardware/evidence/zero3w-waveshare-kit-2026-11-29.json)
+covers an offline upgrade from revision -2 to -3, removal with the profile
+selected, reinstall, purge and a stock-kernel boot. Both packaged drivers bound
+to the virtual TWI12 clients. Linux backlight writes reached the modeled MCU PWM
+register and evdev reported press, movement and release in separate frames.
