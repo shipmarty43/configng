@@ -75,15 +75,30 @@ def check(url, files):
                 until(lambda: js(f"document.querySelector('#{dev} button[data-action=set]').disabled === false"),20,"profile update")
                 expected = value or "pal"
                 assert js(f"document.querySelector('#{dev} select').value")==expected
+                if dev == "usb0":
+                    assert js("fetch('/api/interfaces/usb0').then(r=>r.json()).then(s=>[s.managed,s.saved])")==[expected,expected]
             call("Network.enable",{})
             visit(viewer)
             assert js("document.querySelectorAll('button[data-action]').length")==0
             response = js("""fetch('/api/interfaces/usb0',{method:'POST',headers:{'Content-Type':'application/json','X-OPi-Panel':'1'},body:'{"profile":"acm"}'}).then(r=>r.status)""")
             assert response==403
             visit(operator)
+            # Exercise the empty-UDC presentation without detaching the
+            # guest controller under test. All writes below use the guest.
+            assert js("""(async () => {
+                const section = document.querySelector('#usb0'), original = window.fetch;
+                try {
+                    window.fetch = async () => new Response(JSON.stringify({saved:'acm',managed:'off',udc:null}));
+                    await update(section);
+                    return section.querySelector('select').value === 'off'
+                        && !section.querySelector('button').disabled
+                        && [...section.querySelectorAll('option')].every(o => o.disabled === (o.value !== 'off'));
+                } finally { window.fetch = original; await update(section); }
+            })()""")
             choose("cvbs","ntsc")
             choose("cvbs")
-            choose("usb0","acm")
+            for profile in ("acm","ecm","ncm","acm+ecm","off"):
+                choose("usb0",profile)
             # Apply the final video setting before USB; the guest waits for both.
             choose("cvbs","ntsc")
             choose("usb0","acm+ncm")
@@ -91,7 +106,7 @@ def check(url, files):
             until(lambda: js("document.querySelector('#usb0 dl')?.textContent.includes('acm+ncm')"),15,"viewer USB state after reconnect")
             assert js("fetch('/api/interfaces/cvbs?qa=complete').then(r=>r.status)")==200
             ws.close()
-            print("PASS Chromium viewer read-only / POST 403; operator NTSC, undo PAL, NTSC; USB0 ACM -> ACM+NCM",flush=True)
+            print("PASS Chromium viewer read-only / POST 403; operator NTSC, undo PAL, NTSC; all six USB0 profiles and final ACM+NCM",flush=True)
         finally:
             proc.terminate()
             try: proc.wait(timeout=8)

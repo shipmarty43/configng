@@ -15,18 +15,15 @@ if [[ -f /usr/lib/udev/rules.d/81-opi-a733-sx1262.rules ]]; then
         source /opt/armbian-config-zero2w/lib/armbian-config/config.system.sh
         envfile=/boot/armbianEnv.txt
         cp "$envfile" /run/qa/original.env
-        module_ups_dfr0528 enable
-        module_a733_io set sx1262-l76k on
+        change_id() { sed -n 's/.*Backup: .*\/\(change\.[[:alnum:]]*\)$/\1/p'; }
+        ups=$(module_ups_dfr0528 enable | tee /run/qa/enable-ups | change_id)
+        shield=$(module_a733_io set sx1262-l76k on | tee /run/qa/enable-shield | change_id)
+        [[ -n $ups && -n $shield && $ups != "$shield" ]]
         module_a733_io list
         _a733_io_cli "$envfile" compose-dtb /run/qa/configured.dtb
         [[ $(fdtget -t u /run/qa/configured.dtb /soc@3000000/twi@2510000 clock-frequency) == 100000 ]]
-        for _ in 1 2; do
-            saved=""
-            for change in "$envfile".a733-io-backups/change.*; do
-                if cmp -s "$envfile" "$change/after"; then saved=${change##*/}; break; fi
-            done
-            module_a733_io rollback "$saved"
-        done
+        module_a733_io rollback "$shield"
+        module_a733_io rollback "$ups"
         cmp /run/qa/original.env "$envfile"
         echo 'PASS installed configurator selected both routes and restored original boot configuration'
     )
