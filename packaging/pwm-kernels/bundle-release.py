@@ -46,6 +46,11 @@ def main():
             board, kernel, abi, original, updated=(kit/"board.txt").read_text().split()
             if board != "orangepi"+name:
                 raise ValueError(f"Wrong board in {name}")
+            for folder, version in (("current", updated), ("rollback", original)):
+                package, = (kit/folder).glob("*.deb")
+                actual = [field(package, k) for k in ("Package","Armbian-Kernel-Version-Family","Version","Architecture")]
+                if actual != [kernel,abi,version,"arm64"]:
+                    raise ValueError(f"Inconsistent {folder} kernel for {board}")
             dependencies={field(p,"Package"):field(p,"Version") for p in sorted((kit/"support").glob("*.deb"))}
             inputs={}
             for pkg, project, key in (("armbian-config-zero2w","configng","X-Source-Revision"),("opi-board-web","armbian-gui","X-Source-Commit"),("wiringpi-orange-gpio","WiringPi",None)):

@@ -1,5 +1,4 @@
 """Run against an extracted /boot from the clean Resolute image and the new DTBO."""
-import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -13,14 +12,15 @@ def check(boot, overlay):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root/"dtb").symlink_to((boot/"dtb").resolve())
-        (root/"overlay-user").mkdir()
+        if (boot/"overlay-user").is_dir():
+            shutil.copytree(boot/"overlay-user", root/"overlay-user")
+        else:
+            (root/"overlay-user").mkdir()
         shutil.copy2(overlay, root/"overlay-user"/(profile.OVERLAY+".dtbo"))
         for name in ("armbianEnv.txt","boot.scr"):
             shutil.copy2(boot/name, root/name)
         path = root/"armbianEnv.txt"
         # Preserve independent flags and existing HAT routes throughout.
-        for name in ("overlay-user/zero2w-dfr0528.dtbo",):
-            if (boot/name).exists(): shutil.copy2(boot/name, root/name)
         text = path.read_text()
         if "extraargs=" not in text: text += 'extraargs=quiet foo="one two"\n'
         path.write_text(text)

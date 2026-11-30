@@ -2,6 +2,12 @@
 io=/opt/armbian-config-zero2w/bin/opi-board-io
 expect_standard() {
     local std=$1
+    python3 - <<'PYGPIO'
+import wiringpi_zero2w as gpio
+mapping = {pin: (number, name) for pin, number, name in gpio.header_map()}
+assert len(mapping) == 28 and mapping[40] == (259, "PI3") and gpio.native_pin(3) == 264
+print("PASS packaged H618 WiringPi native library and Python 40-pin mapping")
+PYGPIO
     grep -Fqw "video=Composite-1:$std" /proc/cmdline
     "$io" cvbs status | jq -e '.kernel_ready and (.composite_present | not)' >/dev/null
     modprobe drm_shmem_helper

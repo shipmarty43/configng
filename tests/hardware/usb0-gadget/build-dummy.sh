@@ -46,3 +46,6 @@ module_exit(qa_exit);""")
 (build/"Makefile").write_text("obj-m := dummy_hcd.o\n")
 PY
 make -s -j2 -C "$headers" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}" M="$build" modules
+# The same initramfs fixture boots the stock and combined builds. Split BTF
+# refers to only one vmlinux and is unnecessary for the virtual UDC operations.
+"${CROSS_COMPILE:-aarch64-linux-gnu-}objcopy" --remove-section=.BTF --remove-section=.BTF.base "$build/dummy_hcd.ko"
