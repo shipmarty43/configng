@@ -23,7 +23,7 @@ try:
     os.write(fd,b"\r")
     until(b"Video output at next boot")
     os.write(fd,b"\r")
-    print("PASS CVBS01 physical PTY selected PAL")
+    print("PASS CVBS01 interactive PTY selected PAL")
 finally:
     os.close(fd)
     try: os.killpg(pid,signal.SIGTERM)

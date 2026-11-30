@@ -33,37 +33,22 @@ PY
     grep -v '  /boot/armbianEnv.txt$' result/base.sha | sha256sum -c -
 }
 browser_changes() {
-    # The USB Ethernet link is QEMU user-mode networking with restrict=on
-    # and one localhost-only forward. The CDC gadget under test is independent.
-    modprobe cdc_ether; modprobe rndis_host
-    udevadm settle
-    local nic= iface idx
-    for iface in /sys/class/net/*; do
-        if [[ $(cat "$iface/address") == 52:54:00:33:12:76 ]]; then nic=${iface##*/}; fi
-    done
-    if [[ -z $nic ]]; then
-        for iface in /sys/class/net/*; do
-            if [[ $(readlink -f "$iface/device/driver" | xargs basename) =~ ^(cdc_ether|rndis_host)$ ]]; then nic=${iface##*/}; break; fi
-        done
-    fi
-    test -n "$nic"
-    ip link set "$nic" up
-    ip addr replace 10.0.2.15/24 dev "$nic"
-    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -keyout /run/qa/key -out /run/qa/cert >/dev/null 2>&1
-    mkdir -p /run/qa/web
-    cp /run/qa/{key,cert} /run/qa/web/; chown -R nobody:nogroup /run/qa/web; chmod 700 /run/qa/web
+    # Browser management is separate from the virtual USB controller being reconfigured.
+    local idx
     echo 'nobody ALL=(root) NOPASSWD: /opt/armbian-config-zero2w/bin/opi-board-io' >/etc/sudoers.d/opi-web-qa
     chmod 440 /etc/sudoers.d/opi-web-qa
     export OPI_WEB_TOKEN=$(cat input/viewer) OPI_WEB_OPERATOR_TOKEN=$(cat input/operator)
-    runuser -u nobody -- /usr/bin/opi-board-web --host 10.0.2.15 --port 5000 --tls-cert /run/qa/web/cert --tls-key /run/qa/web/key >result/chromium-server.log 2>&1 &
+    runuser -u nobody -- /usr/bin/opi-board-web --host 127.0.0.1 --port 5000 >result/chromium-server.log 2>&1 &
     local server=$!
-    for ((idx=0; idx<180; idx++)); do
+    python3 input/serial-http.py guest >result/web-relay.log 2>&1 &
+    local relay=$!
+    for ((idx=0; idx<360; idx++)); do
         if [[ -e $pref && $(cat "$pref") == acm+ncm ]] && grep -Fq 'video=Composite-1:NTSC' /boot/armbianEnv.txt &&
            grep -Eq '/api/interfaces/cvbs[?]qa=complete HTTP/[0-9.]+" 200' result/chromium-server.log; then break; fi
-        kill -0 "$server" || { cat result/chromium-server.log; return 1; }
+        kill -0 "$server" "$relay" || { cat result/{chromium-server,web-relay}.log; return 1; }
         sleep 1
     done
-    kill "$server" || :
+    kill "$server" "$relay" || :
     wait "$server" || :
-    [[ $idx -lt 180 ]] || { cat result/chromium-server.log; return 1; }
+    [[ $idx -lt 360 ]] || { cat result/chromium-server.log; return 1; }
 }

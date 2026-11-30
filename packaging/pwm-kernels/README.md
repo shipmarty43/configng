@@ -187,7 +187,8 @@ For the combined Resolute lifecycle use the normal USB0 kernel harness with
 `USB0_QA_DUMMY`, `PWM_CONFIG_KIT`, and `CVBS_QA_DRM` pointing to the
 QEMU-only test module built from `tests/packaging/board-release/qa_composite.c`.
 An optional `CVBS_QA_BROWSER_PORT` (free high localhost port) runs Chromium
-against the guest's installed dashboard via QEMU's restricted USB Ethernet
-forward. The browser credentials, self-signed certificate, sudoers entry and
+against the guest's installed loopback dashboard through a dedicated virtual
+PCI UART and a private Unix socket. The guest has no network card. The browser
+credentials, temporary sudoers entry and
 virtual KMS driver exist only in the disposable fixture. The driver uses real
 DRM TV property helpers and reads the saved standard from the boot arguments.

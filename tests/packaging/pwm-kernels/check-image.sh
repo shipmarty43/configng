@@ -91,7 +91,7 @@ if [[ -n ${PWM_CONFIG_KIT:-} ]]; then
         phases=(install select downgrade restored)
         if [[ -n ${CVBS_QA_DRM:-} ]]; then
             cp "$CVBS_QA_DRM" "$w/input/qa_composite.ko"
-            cp "$here/../board-release/"{cvbs-menu.py,video.sh} "$w/input/"
+            cp "$here/../board-release/"{cvbs-menu.py,video.sh,serial-http.py} "$w/input/"
             if [[ -n ${CVBS_QA_BROWSER_PORT:-} ]]; then
                 [[ $CVBS_QA_BROWSER_PORT =~ ^[1-9][0-9]{3,4}$ ]] && ((CVBS_QA_BROWSER_PORT < 65536))
                 umask 077
@@ -126,15 +126,19 @@ for phase in "${phases[@]}"; do
     if [[ -f $w/with-lcd.dtb ]]; then
         dt_args=(-dtb "$w/virt.dtb"); [[ $phase != downgrade ]] || dt_args=(-dtb "$w/with-lcd.dtb")
     fi
-    net_args=(-nic none); video_arg=""; browser_pid=""
+    net_args=(-nic none); video_arg=""; browser_pid=""; relay_pid=""
     if [[ -n ${CVBS_QA_DRM:-} && $phase != install ]]; then
         video_arg=$(debugfs -R "cat /video-next" "$w/result.ext4" 2>/dev/null)
         case "$phase:$video_arg" in select:video=Composite-1:PAL|downgrade:video=Composite-1:NTSC|restored:) ;; *) exit 1 ;; esac
     fi
     if [[ -n ${CVBS_QA_BROWSER_PORT:-} && $phase == select ]]; then
-        net_args=(-netdev "user,id=web,restrict=on,hostfwd=tcp:127.0.0.1:$CVBS_QA_BROWSER_PORT-10.0.2.15:5000"
-            -device usb-net,netdev=web,mac=52:54:00:33:12:76,bus=hc.0)
-        python3 "$here/../board-release/chromium.py" "https://127.0.0.1:$CVBS_QA_BROWSER_PORT" "$w/input" >"$w/chromium.log" 2>&1 &
+        # A private directory keeps the Unix socket inaccessible to other users.
+        relay_dir=$(mktemp -d); socket_path="$relay_dir/link"
+        net_args=(-nic none -chardev "socket,id=webserial,path=$socket_path,server=on,wait=off"
+            -device pci-serial,addr=07.0,chardev=webserial)
+        python3 "$here/../board-release/serial-http.py" "$CVBS_QA_BROWSER_PORT" "$socket_path" >"$w/relay.log" 2>&1 &
+        relay_pid=$!
+        python3 "$here/../board-release/chromium.py" "http://127.0.0.1:$CVBS_QA_BROWSER_PORT" "$w/input" >"$w/chromium.log" 2>&1 &
         browser_pid=$!
     fi
     timeout --kill-after=15s "${PWM_VM_TIMEOUT:-35m}" "$q" -no-user-config -nodefaults -machine virt,gic-version=3 \
@@ -148,6 +152,8 @@ for phase in "${phases[@]}"; do
     debugfs -R "dump /$phase.log $w/$phase.log" "$w/result.ext4" 2>/dev/null
     [[ -s $w/$phase.log ]] && tail -8 "$w/$phase.log"
     if [[ -n $browser_pid ]]; then
+        kill "$relay_pid" 2>/dev/null || :; wait "$relay_pid" 2>/dev/null || :
+        rm -rf -- "$relay_dir"
         if [[ $(debugfs -R "cat /$phase.pass" "$w/result.ext4" 2>/dev/null) != PASS ]]; then kill "$browser_pid" 2>/dev/null || :; fi
         wait "$browser_pid" || { tail -20 "$w/chromium.log"; exit 1; }
         tail -1 "$w/chromium.log"

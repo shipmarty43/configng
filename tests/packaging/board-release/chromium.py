@@ -1,4 +1,4 @@
-"""Drive the packaged ARM64 dashboard through QEMU's restricted loopback forward."""
+"""Drive the packaged ARM64 dashboard through its private test transport."""
 import json
 import os
 from pathlib import Path
@@ -27,7 +27,7 @@ def until(test, timeout, description):
 
 
 def check(url, files):
-    assert url.startswith("https://127.0.0.1:")
+    assert url.startswith(("https://127.0.0.1:","http://127.0.0.1:"))
     viewer = (files/"viewer").read_text().strip()
     operator = (files/"operator").read_text().strip()
     request = Request(url+"/interfaces",headers={"Authorization":"Bearer "+viewer})
