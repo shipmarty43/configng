@@ -215,3 +215,9 @@ The [2026-10-27 host validation record](../../tests/hardware/zero2w-lorawan-soft
 records exact dependencies and checks for this software checkpoint.
 
 See the [radio and GNSS offline acceptance record](../../tests/hardware/zero2w-sx1262-gnss-offline.md) for the updated HAL, overlay and process-ownership checks.
+
+The Class A test also drops a downlink in both receive windows. It kills the
+node after the server authenticates the next uplink and again during the next
+OTAA exchange, before the client can commit the reply. The server validates
+DevNonce 0, 1 and 2 and the sequence of (session DevNonce, FCntUp) pairs
+(0,0), (0,1), (2,0), including the MIC and plaintext of every uplink.

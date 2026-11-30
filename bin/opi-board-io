@@ -1,0 +1,35 @@
+#!/usr/bin/python3 -I
+"""Restricted entry point shared by the operator Web UI and local configurator."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+os.chdir("/")
+os.environ.clear()
+os.environ.update(PATH="/usr/sbin:/usr/bin:/sbin:/bin", LC_ALL="C.UTF-8")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"share/armbian-config"))
+import cvbs_profile
+import usb0_gadget
+
+def main(args):
+    compat = Path("/sys/firmware/devicetree/base/compatible").read_bytes().split(b"\0")
+    if not {b"xunlong,orangepi-zero2w", b"allwinner,sun50i-h618"} <= set(compat):
+        raise ValueError("Requires Orange Pi Zero 2W")
+    if args == ["usb0","status"]:
+        return usb0_gadget.status()
+    if len(args) == 3 and args[:2] == ["usb0","set"] and args[2] in usb0_gadget.PROFILES:
+        usb0_gadget.apply("set", args[2])
+        return usb0_gadget.status()
+    if args in (["cvbs","status"], ["cvbs","undo"]):
+        return cvbs_profile.manage(args[1])
+    if len(args) == 3 and args[:2] == ["cvbs","set"] and args[2] in cvbs_profile.PROFILES:
+        return cvbs_profile.manage("set", args[2])
+    raise ValueError("Unknown board operation")
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(main(sys.argv[1:]), ensure_ascii=False))
+    except (KeyError, ValueError, OSError, subprocess.CalledProcessError) as exc:
+        sys.exit(str(exc))

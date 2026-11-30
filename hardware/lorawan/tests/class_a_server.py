@@ -17,7 +17,6 @@ JOIN_EUI = bytes.fromhex("0102030405060708")
 DEV_EUI = bytes.fromhex("1020304050607080")
 ADDR = struct.pack("<I", 0x26000042)
 NET_ID = bytes.fromhex("130000")
-JOIN_NONCE = bytes.fromhex("010000")
 UP_PAYLOAD = b"sensor"
 FPORT = 10
 RX2_HZ = 434665000
@@ -64,10 +63,13 @@ EXCHANGES = [(1, True, b"first-rx1"), (2, True, b"second-rx2"),
 
 
 class NetworkServer:
-    def __init__(self, key, join_window):
+    def __init__(self, key, join_window, *, drop=()):
         self.key = key
         self.join_window = join_window
         self.nwk = self.app = None
+        self.drop = set(drop)
+        self.nonces = []
+        self.uplinks = []
         self.join_count = 0
         self.next_up = self.next_down = 0
 
@@ -75,15 +77,19 @@ class NetworkServer:
         check(any(abs(hz - ch) <= 50 for ch in CHANNELS), f"Unexpected EU433 uplink frequency {hz}")
         check(7 <= sf <= 12, f"Unexpected EU433 SF {sf}")
         if wire[:1] == b"\x00":
-            check(len(wire) == 23 and self.join_count == 0, "Repeated or malformed join request")
+            check(len(wire) == 23, "Repeated or malformed join request")
             check(wire[1:17] == JOIN_EUI[::-1]+DEV_EUI[::-1], "Join identity mismatch")
             check(hmac.compare_digest(wire[-4:], mic(self.key, wire[:-4])), "JoinRequest MIC")
             nonce = wire[17:19]
-            check(nonce == bytes(2), "Expected first provisioned DevNonce")
-            material = JOIN_NONCE + NET_ID + nonce + bytes(7)
+            number = int.from_bytes(nonce, "little")
+            check(not self.nonces or number > self.nonces[-1], "Reused DevNonce")
+            self.nonces.append(number)
+            join_nonce = (self.join_count + 1).to_bytes(3, "little")
+            self.next_up = self.next_down = 0
+            material = join_nonce + NET_ID + nonce + bytes(7)
             self.nwk = aes(self.key, b"\x01" + material)
             self.app = aes(self.key, b"\x02" + material)
-            body = b"\x20" + JOIN_NONCE + NET_ID + ADDR + b"\x00\x01"
+            body = b"\x20" + join_nonce + NET_ID + ADDR + b"\x00\x01"
             accept = body[:1] + aes(self.key, body[1:] + mic(self.key, body), decrypt=True)
             self.join_count += 1
             rx1 = self.join_window == 1
@@ -98,7 +104,10 @@ class NetworkServer:
         pos = 8 + (body[5] & 15)
         check(body[pos] == FPORT and payload(self.app, 0, up, body[pos+1:]) == UP_PAYLOAD,
               "Uplink FPort or decrypted application payload")
+        self.uplinks.append((self.nonces[-1], up))
         self.next_up += 1
+        if (self.nonces[-1], up) in self.drop:
+            return None
 
         window, ack, data = EXCHANGES[up]
         down = self.next_down
@@ -147,13 +156,13 @@ class RadioTwin:
         self.mode = 5
         if ticks == 0xffffff:  # continuous RX used internally for chip RNG
             return
-        check(rx_switch and self.pending is not None and self.iq and self.bw == 4, "Unexpected RX")
+        check(rx_switch and self.iq and self.bw == 4, "Unexpected RX")
         packet = self.pending
         timeout = round(ticks * 15.625)
-        arrival = self.uplink_end + packet.delay_us
+        arrival = self.uplink_end + packet.delay_us if packet else 0
         # The endpoint only sees a scheduled preamble, its tuning and
         # its chip timeout. The window ordinal does not route the reply.
-        delivered = (now <= arrival < now+timeout and abs(self.hz-packet.freq) <= 50
+        delivered = (packet is not None and now <= arrival < now+timeout and abs(self.hz-packet.freq) <= 50
                      and self.sf == packet.sf)
         self.windows[-1].append((now-self.uplink_end, timeout, self.hz, self.sf, delivered))
         if delivered:
@@ -217,7 +226,7 @@ class RadioTwin:
         return due, rx
 
 
-def run_node(binary, files, server, steps):
+def run_node(binary, files, server, steps, *, crash_at_tx=None):
     radio = RadioTwin(server)
     proc = subprocess.Popen([binary, *files, str(steps)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     output = []
@@ -227,6 +236,12 @@ def run_node(binary, files, server, steps):
             if line.startswith("SPI "):
                 _, usec, switch, cmd = line.split()
                 due, response = radio.exchange(int(usec), int(switch), bytes.fromhex(cmd))
+                if cmd.startswith("83") and len(radio.windows) == crash_at_tx:
+                    # The server has the wire frame. The node is blocked inside
+                    # sendReceive/activateOTAA, before it can commit a reply.
+                    proc.kill()
+                    check(proc.wait(timeout=5) == -9, "Expected SIGKILL at RF boundary")
+                    return output, list(zip(radio.tuning, radio.windows, strict=True))
                 proc.stdin.write(f"{due} {response.hex()}\n")
                 proc.stdin.flush()
             else:
@@ -255,7 +270,7 @@ def check_windows(trace, expected_window, *, join=False):
               + ("RxDone" if delivered else "RxTimeout"))
 
 
-def scenario(cli, twin, join_window):
+def scenario(cli, twin, join_window, *, recovery=False):
     key = os.urandom(16)
     server = NetworkServer(key, join_window)
     with tempfile.TemporaryDirectory() as tmp:
@@ -271,6 +286,22 @@ def scenario(cli, twin, join_window):
             path.chmod(0o600)
         files = [config, keys, state]
         subprocess.run([cli, "provision", *files], check=True, capture_output=True)
+        if recovery:
+            server.drop.add((0, 0))
+            logs, windows = run_node(twin, files, server, 2)
+            check(server.uplinks == [(0, 0)], "Server did not receive the lost-reply uplink")
+            check(len(windows[-1][1]) == 2 and not any(x[-1] for x in windows[-1][1]), "Both RX windows must expire")
+            check(any(x.startswith("uplink_result=0 ack=0 downlink_bytes=0") for x in logs), "Lost reply marked as delivery")
+            run_node(twin, files, server, 1, crash_at_tx=1)
+            check(server.uplinks == [(0, 0), (0, 1)], "Old session did not advance FCntUp")
+            check((state/"state").read_text().splitlines()[3] == "-", "Uncertain RF session survived process death")
+            run_node(twin, files, server, 1, crash_at_tx=1)  # lose the next JoinAccept too
+            logs, _ = run_node(twin, files, server, 2)
+            check(server.nonces == [0, 1, 2], "DevNonce after interrupted join")
+            check(server.uplinks == [(0, 0), (0, 1), (2, 0)], "Unexpected frame after fresh OTAA")
+            check("session_restored" not in logs and any("ack=1" in x for x in logs), "Recovery failed")
+            print("PASS lost RX1+RX2; SIGKILL during data and join; server verified DevNonce 0,1,2 and per-session FCntUp 0/1 -> 0")
+            return
         before, windows = run_node(twin, files, server, 3)
         check(len(windows) == 3, "Unexpected number of frames before restart")
         print(f"OTAA JoinRequest MIC OK, DevNonce=0; JoinAccept in RX{join_window}")
@@ -307,3 +338,5 @@ def scenario(cli, twin, join_window):
 if __name__ == "__main__":
     for join_window in (1, 2):
         scenario(*sys.argv[1:], join_window)
+
+    scenario(*sys.argv[1:], 1, recovery=True)

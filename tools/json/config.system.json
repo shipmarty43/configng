@@ -123,6 +123,17 @@
                             "help": "EU433, OTAA, Class A. Check configuration and service state; starting transmits. Hardware qualification is pending."
                         },
                         {
+                            "id": "CVBS01",
+                            "description": "Select HDMI or composite PAL/NTSC for the next boot",
+                            "short": "HDMI and composite video",
+                            "module": "module_generic",
+                            "command": ["module_cvbs select"],
+                            "status": "Preview",
+                            "author": "@shipmarty43",
+                            "condition": "_ups_dfr_board",
+                            "help": "Zero 2W output profile, DRM connectors and one-step undo."
+                        },
+                        {
                             "id": "A733IO",
                             "description": "Manage SPI3 chip selects, I2C clocks and header UARTs on Orange Pi Zero 3W.",
                             "short": "A733 header buses",

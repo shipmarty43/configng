@@ -2,6 +2,7 @@
 """Build a PWM002 kernel upgrade or its rollback from the exact Armbian image package."""
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import re
 import shutil
@@ -28,6 +29,36 @@ def checksum(path, method):
         return hashlib.file_digest(stream, method).hexdigest()
 
 
+def add_cvbs(root, build, image, overlay, version):
+    if not re.search(r"\bh618_bind(?:\.\w+)*$", (build / "System.map").read_text(), re.M):
+        raise ValueError("Missing built-in H618 composite driver")
+    share = Path(__file__).resolve().parents[2]/"share/armbian-config"
+    for name in ("cvbs_profile.py", "cvbs_tree.py"):
+        dest = root/"usr/lib/opi-zero2w-cvbs"/name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(share/name, dest)
+    dest = root/"boot/overlay-user/opi-zero2w-cvbs.dtbo"
+    dest.parent.mkdir(exist_ok=True)
+    shutil.copyfile(overlay, dest)
+    (root/"boot/opi-zero2w-cvbs.json").write_text(json.dumps({
+        "Image": checksum(image, "sha256"), "dtbo": checksum(dest, "sha256"),
+        "package_version": version}) + "\n")
+    # dpkg invokes the outgoing prerm before removing the overlay on downgrade.
+    prerm = root/"DEBIAN/prerm"
+    script = prerm.read_text() if prerm.exists() else "#!/bin/sh\nexit 0\n"
+    first, body = script.split("\n", 1)
+    guard = """case "${1:-}:${2:-}" in
+    upgrade:*+cvbs1) ;;
+    upgrade:*|remove:*)
+        if grep -Eq '^user_overlays=.*opi-zero2w-cvbs|^opi_cvbs_previous=' /boot/armbianEnv.txt; then
+            /usr/bin/python3 -I -c 'import sys; sys.path.insert(0,"/usr/lib/opi-zero2w-cvbs"); import cvbs_profile; cvbs_profile.manage("retire")' || exit 1
+        fi ;;
+esac
+"""
+    prerm.write_text(first + "\n" + guard + body)
+    prerm.chmod(0o755)
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("stock", type=Path, help="Original linux-image .deb from Armbian OCI")
@@ -37,7 +68,10 @@ def main():
     cli.add_argument("--build", type=Path, help="Completed kernel build directory")
     cli.add_argument("--modroot", type=Path, help="INSTALL_MOD_PATH with all stripped modules, including board extras")
     cli.add_argument("--revision", default="1")
+    cli.add_argument("--cvbs-overlay", type=Path, help="Verified Zero 2W DTBO for the combined kernel")
     a = cli.parse_args()
+    if a.cvbs_overlay and not a.build:
+        cli.error("--cvbs-overlay requires a kernel build")
     if bool(a.build) != bool(a.modroot) or not re.fullmatch(r"[1-9][0-9]*", a.revision):
         cli.error("--build and --modroot go together; revision must be a positive integer")
     run("dpkg", "--validate-version", a.version)
@@ -81,10 +115,15 @@ def main():
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             if index.stdout.strip():
                 raise ValueError("depmod reported module dependency problems:\n" + index.stdout)
+            version += "+pwm002." + a.revision
+            if a.cvbs_overlay:
+                if name != "linux-image-current-sunxi64":
+                    raise ValueError("CVBS currently requires Zero 2W")
+                version += "+cvbs1"
+                add_cvbs(root, a.build, image, a.cvbs_overlay, version)
             lines = [checksum(p,"md5") + "  " + str(p.relative_to(root)) for p in sorted(root.rglob("*"))
                      if p.is_file() and not p.is_symlink() and "DEBIAN" != p.relative_to(root).parts[0]]
             manifest.write_text("\n".join(lines) + "\n")
-            version += "+pwm002." + a.revision
             metadata = metadata.replace("Armbian-Original-Hash:", "X-PWM002-Base-Artifact:")
             metadata += "X-PWM002-Profile: header_pwm_profiles\n"
             size = sum(p.stat().st_size for p in root.rglob("*") if p.is_file() and not p.is_symlink()) // 1024

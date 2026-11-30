@@ -238,6 +238,21 @@ def apply(action, requested):
             raise
 
 
+def status():
+    with locked(write=False):
+        udc = usb0(DT, UDCS)
+        result = dict(saved=saved_profile(), udc=udc, managed=inspect(udc))
+        if udc:
+            for field in ("state", "current_speed", "function"):
+                result[field] = text(UDCS / udc / field) or None
+        for item in (GADGET / "functions").glob("*"):
+            if item.name == "acm.usb0":
+                result["serial"] = "/dev/ttyGS" + text(item/"port_num")
+            elif item.name in ("ecm.usb0","ncm.usb0"):
+                result["network"] = text(item/"ifname")
+        return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -246,19 +261,16 @@ def main():
     sub.add_parser("set").add_argument("profile", choices=PROFILES)
     args = parser.parse_args()
     if args.action == "status":
-        with locked(write=False):
-            udc = usb0(DT, UDCS)
-            print("USB0 saved:", saved_profile())
-            print("USB0 UDC:", udc or "unavailable")
-            if udc:
-                for field in ("state", "current_speed", "function"):
-                    print(f"USB0 {field}:", text(UDCS / udc / field) or "none")
-            print("USB0 managed function:", inspect(udc))
-            for p in (GADGET / "functions").glob("*"):
-                if p.name == "acm.usb0":
-                    print("USB0 serial: /dev/ttyGS" + text(p / "port_num"))
-                elif p.name in ("ecm.usb0", "ncm.usb0"):
-                    print("USB0 network:", text(p / "ifname"))
+        result = status()
+        print("USB0 saved:", result["saved"])
+        print("USB0 UDC:", result["udc"] or "unavailable")
+        for field in ("state", "current_speed", "function"):
+            if field in result:
+                print(f"USB0 {field}:", result[field] or "none")
+        print("USB0 managed function:", result["managed"])
+        for field in ("serial","network"):
+            if field in result:
+                print(f"USB0 {field}:", result[field])
     else:
         apply(args.action, getattr(args, "profile", None))
 

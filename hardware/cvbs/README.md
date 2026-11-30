@@ -166,3 +166,17 @@ capture in each standard. Record sync, colour, shutdown and HDMI recovery on
 the normal boot profile.
 [EasyCAP procedure](../../tests/hardware/zero2w-cvbs.md) ·
 [Official Android image evidence](../../tests/hardware/zero2w-official-android.md)
+
+### Full Armbian profile (CVBS01)
+
+The combined Zero 2W kernel ships the H618 encoder, the existing PWM002 driver,
+the board overlay and a manifest for the selected boot Image. CVBS01 in the
+Hardware menu and the companion dashboard use `opi-board-io`. Choosing PAL
+or NTSC selects the H618 graph and the DRM named mode on Composite-1 in the
+same boot-environment update. The driver uses the DRM TV reset helper during
+connector initialization. The live view reads the connector's TV mode property
+through libdrm. A missing live connector is reported separately from the next
+boot selection. HDMI removes the managed overlay and video argument. Undo
+restores the previous choice, and kernel rollback retires the selection before
+dpkg removes the combined kernel's overlay. Physical PAL/NTSC acceptance
+still requires the expansion board and EasyCAP.

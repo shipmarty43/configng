@@ -12,7 +12,7 @@ def field(deb, key):
     return subprocess.check_output(["dpkg-deb","-f",deb,key],text=True).strip()
 
 
-def assemble(kernel_kit, config, gpio, modules, out, wiringpi, waveshare=None):
+def assemble(kernel_kit, config, gpio, modules, out, wiringpi, waveshare=None, dashboard=None, web_deps=()):
     stock, = (kernel_kit/"rollback").glob("*.deb")
     pwm, = (kernel_kit/"current").glob("*.deb")
     abi = field(pwm,"Armbian-Kernel-Version-Family")
@@ -51,6 +51,18 @@ def assemble(kernel_kit, config, gpio, modules, out, wiringpi, waveshare=None):
                     field(waveshare,"Package") != "opi-zero3w-waveshare-16239" or field(waveshare,"Architecture") != "arm64"):
                 raise ValueError("Waveshare 16239 requires the matched Zero 3W ARM64 kit")
             shutil.copy2(waveshare, kit/"support"/waveshare.name)
+        if dashboard:
+            if field(dashboard,"Package") != "opi-board-web" or field(dashboard,"Architecture") != "all":
+                raise ValueError("Expected the shared dashboard package")
+            names = {field(p, "Package") for p in (kit/"support").glob("*.deb")}
+            for package in (dashboard, *web_deps):
+                name = field(package, "Package")
+                if name in names or field(package, "Architecture") not in ("all", "arm64"):
+                    raise ValueError(f"Duplicate or incompatible support package {package}")
+                names.add(name)
+                shutil.copy2(package, kit/"support"/package.name)
+        elif web_deps:
+            raise ValueError("Supply --dashboard with its dependencies")
         shutil.copy2(Path(__file__).with_name("kit.sh"),kit/"apply.sh")
         (kit/"board.txt").write_text(f"{board} {name} {abi} {field(stock,'Version')} {field(pwm,'Version')}\n")
         lines=[]
@@ -68,6 +80,8 @@ if __name__=="__main__":
         parser.add_argument(name,type=Path)
     parser.add_argument("--wiringpi",type=Path,required=True)
     parser.add_argument("--waveshare",type=Path,help="Zero 3W panel companion DEB")
+    parser.add_argument("--dashboard",type=Path)
+    parser.add_argument("--web-dep",dest="web_deps",action="append",default=[],type=Path)
     parser.add_argument("modules",nargs="+",type=Path)
     a=parser.parse_args()
-    assemble(a.kernel_kit,a.config,a.gpio,a.modules,a.out,a.wiringpi,a.waveshare)
+    assemble(a.kernel_kit,a.config,a.gpio,a.modules,a.out,a.wiringpi,a.waveshare,a.dashboard,a.web_deps)
