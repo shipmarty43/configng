@@ -133,7 +133,8 @@ case "$phase" in
         verify_pkg "$original" "$stocksha"; verify_boot
         cmp result/saved-usb0 "$pref"
         if $video; then
-            [[ ! -e /boot/overlay-user/opi-zero2w-cvbs.dtbo ]]
+            [[ ! -e /boot/overlay-user/opi-zero2w-cvbs.dtbo && ! -e /usr/lib/opi-zero2w-cvbs ]]
+            echo "PASS rollback removed kernel-owned CVBS files and hook directory"
             record_video
             [[ -z $(cat result/video-next) ]]
         fi

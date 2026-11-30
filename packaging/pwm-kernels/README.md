@@ -170,7 +170,7 @@ private staging directory. Keep the previous stock rollback package.
 python3 hardware/cvbs/tests/check-dtb.py "$STOCK_DTB" "$KERNEL" --output "$DT_OUT"
 python3 packaging/pwm-kernels/package.py "$OCI_IMAGE_DEB" 26.11.0-trunk.108 \
     "$IMAGE_DPKG_MD5" "$KERNEL_KIT/current" --build "$KBUILD_OUT" --modroot "$MODULE_ROOT" \
-    --revision 2 --cvbs-overlay "$DT_OUT/zero2w-cvbs.dtbo"
+    --revision 3 --cvbs-overlay "$DT_OUT/zero2w-cvbs.dtbo"
 ```
 
 The package adds the user overlay, a SHA-256 manifest for the paired Image and

@@ -51,7 +51,7 @@ def add_cvbs(root, build, image, overlay, version):
     upgrade:*+cvbs1) ;;
     upgrade:*|remove:*)
         if grep -Eq '^user_overlays=.*opi-zero2w-cvbs|^opi_cvbs_previous=' /boot/armbianEnv.txt; then
-            /usr/bin/python3 -I -c 'import sys; sys.path.insert(0,"/usr/lib/opi-zero2w-cvbs"); import cvbs_profile; cvbs_profile.manage("retire")' || exit 1
+            /usr/bin/python3 -IB -c 'import sys; sys.path.insert(0,"/usr/lib/opi-zero2w-cvbs"); import cvbs_profile; cvbs_profile.manage("retire")' || exit 1
         fi ;;
 esac
 """
