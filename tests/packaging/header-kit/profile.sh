@@ -44,6 +44,16 @@ kit_check() {
     for module in opi_header_gpio opi_i2c_recovery; do modprobe "$module"; test -d "/sys/module/$module"; done
     if [[ $BOARD == orangepizero2w ]]; then modprobe dfr0528_battery; test -d /sys/module/dfr0528_battery; fi
     if [[ $BOARD == orangepizero3w ]]; then kit_api module_pwm_modes list | grep '0-64-128-192-255'; fi
+    if [[ -f /usr/share/opi-board-web/webui_server.py ]]; then
+        PYTHONPATH=/usr/share/opi-board-web python3 - <<'PYWEB'
+from webui_server import create_app
+c = create_app(token="fixture").test_client()
+assert c.get("/interfaces").status_code == 401
+assert c.get("/interfaces", headers={"Authorization":"Bearer fixture"}).status_code == 200
+assert c.get("/api/status", headers={"Authorization":"Bearer fixture"}).status_code == 200
+print("PASS installed web dashboard, authenticated telemetry and shared hardware panel")
+PYWEB
+    fi
     if [[ -f input/qa_i2c.ko ]]; then
         # Use the packaged Python and the real recovery bridge. Only the adapter is a double.
         local diag=/opt/armbian-config-zero2w/share/armbian-config/header_bus_diag.py bus

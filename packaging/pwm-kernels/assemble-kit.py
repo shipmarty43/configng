@@ -56,10 +56,10 @@ def assemble(kernel_kit, config, gpio, modules, out, wiringpi, waveshare=None, d
                 raise ValueError("Expected the shared dashboard package")
             names = {field(p, "Package") for p in (kit/"support").glob("*.deb")}
             for package in (dashboard, *web_deps):
-                name = field(package, "Package")
-                if name in names or field(package, "Architecture") not in ("all", "arm64"):
+                support_name = field(package, "Package")
+                if support_name in names or field(package, "Architecture") not in ("all", "arm64"):
                     raise ValueError(f"Duplicate or incompatible support package {package}")
-                names.add(name)
+                names.add(support_name)
                 shutil.copy2(package, kit/"support"/package.name)
         elif web_deps:
             raise ValueError("Supply --dashboard with its dependencies")

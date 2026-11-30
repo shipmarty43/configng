@@ -154,3 +154,40 @@ journal records for the current boot ID,
 the bound interfaces, stable USB identity and two-way host traffic. It uses
 the installed kernel rollback command and verifies the byte-identical restored
 Image, package versions and dpkg audit.
+
+## Combined H618 PWM and CVBS release
+
+For Zero 2W the combined image keeps the distribution kernel ABI. Start with
+the Armbian source and external module recipe used for PWM002 on the target
+Resolute image. Apply the H616 PWM patch and the patch emitted by
+`hardware/cvbs/kernel-patch.sh` to the release-matched sunxi tree. The DE33
+hunk applies to both the diagnostic kernel series and the later Armbian
+series that also supports the v35x RCQ mixer. Use the image's full config,
+build the Image and every module, then install the stripped modules into a
+private staging directory. Keep the previous stock rollback package.
+
+```sh
+python3 hardware/cvbs/tests/check-dtb.py "$STOCK_DTB" "$KERNEL" --output "$DT_OUT"
+python3 packaging/pwm-kernels/package.py "$OCI_IMAGE_DEB" 26.11.0-trunk.108 \
+    "$IMAGE_DPKG_MD5" "$KERNEL_KIT/current" --build "$KBUILD_OUT" --modroot "$MODULE_ROOT" \
+    --revision 2 --cvbs-overlay "$DT_OUT/zero2w-cvbs.dtbo"
+```
+
+The package adds the user overlay, a SHA-256 manifest for the paired Image and
+overlay, and a prerm hook for leaving a CVBS-capable kernel. The previous
+`+pwm002.1` package on Zero 2W can upgrade through the combined kit.
+The dashboard package is built by the armbian-gui fork's
+`packaging/web-package.py COMMIT OUT`. Pass it to `assemble-kit.py` with
+`--dashboard WEB.deb` and one `--web-dep PACKAGE.deb` per missing signed
+distribution dependency, resolved against the clean guest's dpkg status.
+Both kits can use the same Trixie-compatible ARM64 WiringPi package.
+Preserve the original licenses of all three projects.
+
+For the combined Resolute lifecycle use the normal USB0 kernel harness with
+`USB0_QA_DUMMY`, `PWM_CONFIG_KIT`, and `CVBS_QA_DRM` pointing to the
+QEMU-only test module built from `tests/packaging/board-release/qa_composite.c`.
+An optional `CVBS_QA_BROWSER_PORT` (free high localhost port) runs Chromium
+against the guest's installed dashboard via QEMU's restricted USB Ethernet
+forward. The browser credentials, self-signed certificate, sudoers entry and
+virtual KMS driver exist only in the disposable fixture. The driver uses real
+DRM TV property helpers and reads the saved standard from the boot arguments.

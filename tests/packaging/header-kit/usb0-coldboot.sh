@@ -79,6 +79,8 @@ PYPROOF
     cmp result/saved-usb0 "$pref"
     echo "PASS automatic ACM+NCM restore on $phase, persisted serial/MACs, real udev event and systemd invocation"
 }
+video=false
+if [[ -f input/video.sh ]]; then source input/video.sh; video=true; fi
 case "$phase" in
     install)
         verify_pkg "$original" "$stocksha"
@@ -98,32 +100,54 @@ case "$phase" in
         # Installing either kit alone leaves USB functions disabled.
         [[ ! -e $pref && ! -e $gadget ]]
         [[ -z $(dpkg --audit) ]]
+        if $video; then
+            python3 input/cvbs-menu.py
+            "$io" cvbs status | jq -e '.selected=="pal" and .kernel_ready and (.composite_present|not)'
+            record_video
+        fi
         cp /boot/Image result/installed.Image
         if [[ -d input/previous ]]; then echo "PASS old kit upgraded to USB0 kit";
         else echo "PASS fresh offline kit install"; fi ;;
     select)
         # Stock and PWM use the same uname -r. Boot the newly installed Image
         # before loading its gadget modules from /lib/modules for the first time.
-        symbols; verify_pkg "$updated" "$patchedsha"; check_support input/kit; verify_boot
+        symbols; verify_pkg "$updated" "$patchedsha"; check_support input/kit
+        if $video; then check_boot_preserved; else verify_boot; fi
         [[ ! -e $pref && ! -e $gadget ]]
-        kit_api module_usb_role function acm+ncm
+        if $video; then
+            expect_standard PAL
+            if [[ -f input/operator ]]; then browser_changes
+            else kit_api module_usb_role function acm+ncm; "$io" cvbs set ntsc; fi
+            record_video
+        else kit_api module_usb_role function acm+ncm; fi
         [[ $(cat "$gadget/UDC") == dummy_udc.1 && $(cat "$pref") == acm+ncm ]]
         cp "$pref" result/saved-usb0
         check_usb_data
         echo "PASS ACM+NCM selected once on the booted PWM kernel" ;;
     downgrade)
         symbols
-        verify_pkg "$updated" "$patchedsha"; check_support input/kit; verify_boot
+        verify_pkg "$updated" "$patchedsha"; check_support input/kit
+        if $video; then check_boot_preserved; expect_standard NTSC; else verify_boot; fi
         auto_restored
         bash input/kit/apply.sh rollback-kernel
         verify_pkg "$original" "$stocksha"; verify_boot
         cmp result/saved-usb0 "$pref"
+        if $video; then
+            [[ ! -e /boot/overlay-user/opi-zero2w-cvbs.dtbo ]]
+            record_video
+            [[ -z $(cat result/video-next) ]]
+        fi
         cp /boot/Image result/restored.Image
         echo "PASS byte-identical original kernel restored; ACM+NCM preference preserved" ;;
     restored)
         if symbols; then echo "Unexpected patched kernel"; exit 1; fi
         verify_pkg "$original" "$stocksha"; check_support input/kit; verify_boot
         auto_restored
+        if $video; then
+            "$io" cvbs status | jq -e '.selected=="hdmi" and (.kernel_ready|not) and (.composite_present|not)'
+            if grep -q 'video=Composite-' /proc/cmdline; then exit 1; fi
+            echo "PASS stock kernel cold boot, default HDMI and independent USB0 restore"
+        fi
         [[ -z $(dpkg --audit) && $(wc -l < result/usb0-boots) == 4 ]]
         echo "PASS stock boot after rollback, complete installed kit and clean dpkg database" ;;
     *) exit 1 ;;

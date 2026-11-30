@@ -89,6 +89,17 @@ if [[ -n ${PWM_CONFIG_KIT:-} ]]; then
     fi
     if [[ -n ${USB0_QA_DUMMY:-} ]]; then
         phases=(install select downgrade restored)
+        if [[ -n ${CVBS_QA_DRM:-} ]]; then
+            cp "$CVBS_QA_DRM" "$w/input/qa_composite.ko"
+            cp "$here/../board-release/"{cvbs-menu.py,video.sh} "$w/input/"
+            if [[ -n ${CVBS_QA_BROWSER_PORT:-} ]]; then
+                [[ $CVBS_QA_BROWSER_PORT =~ ^[1-9][0-9]{3,4}$ ]] && ((CVBS_QA_BROWSER_PORT < 65536))
+                umask 077
+                openssl rand -hex 24 > "$w/input/operator"
+                openssl rand -hex 24 > "$w/input/viewer"
+                umask 022
+            fi
+        fi
         usb="$here/../../hardware/usb0-gadget"
         cp "$USB0_QA_DUMMY" "$w/early/dummy_hcd.ko"
         cp "$here/../header-kit/"{usb0-coldboot,usb0-observe}.sh "$usb/exchange.py" "$w/input/"
@@ -115,16 +126,32 @@ for phase in "${phases[@]}"; do
     if [[ -f $w/with-lcd.dtb ]]; then
         dt_args=(-dtb "$w/virt.dtb"); [[ $phase != downgrade ]] || dt_args=(-dtb "$w/with-lcd.dtb")
     fi
+    net_args=(-nic none); video_arg=""; browser_pid=""
+    if [[ -n ${CVBS_QA_DRM:-} && $phase != install ]]; then
+        video_arg=$(debugfs -R "cat /video-next" "$w/result.ext4" 2>/dev/null)
+        case "$phase:$video_arg" in select:video=Composite-1:PAL|downgrade:video=Composite-1:NTSC|restored:) ;; *) exit 1 ;; esac
+    fi
+    if [[ -n ${CVBS_QA_BROWSER_PORT:-} && $phase == select ]]; then
+        net_args=(-netdev "user,id=web,restrict=on,hostfwd=tcp:127.0.0.1:$CVBS_QA_BROWSER_PORT-10.0.2.15:5000"
+            -device usb-net,netdev=web,mac=52:54:00:33:12:76,bus=hc.0)
+        python3 "$here/../board-release/chromium.py" "https://127.0.0.1:$CVBS_QA_BROWSER_PORT" "$w/input" >"$w/chromium.log" 2>&1 &
+        browser_pid=$!
+    fi
     timeout --kill-after=15s "${PWM_VM_TIMEOUT:-35m}" "$q" -no-user-config -nodefaults -machine virt,gic-version=3 \
-        -accel tcg,thread=multi,tb-size=48 -cpu cortex-a55 -smp 2 -m 896M -nic none -display none -monitor none -no-reboot \
+        -accel tcg,thread=multi,tb-size=48 -cpu cortex-a55 -smp 2 -m 896M -display none -monitor none -no-reboot \
         -serial none -chardev "file,id=c,path=$w/$phase.serial" -device pci-serial,chardev=c \
-        -device qemu-xhci,id=hc \
+        -device qemu-xhci,id=hc "${net_args[@]}" \
         -drive "if=none,id=root,file=$w/root.qcow2,format=qcow2,cache=none" -device usb-storage,bus=hc.0,drive=root \
         -drive "if=none,id=input,file=$w/input.ext4,format=raw,readonly=on" -device usb-storage,bus=hc.0,drive=input \
         -drive "if=none,id=result,file=$w/result.ext4,format=raw,cache=none" -device usb-storage,bus=hc.0,drive=result \
-        "${dt_args[@]}" -kernel "$kernel" -initrd "$w/init.gz" -append "console=ttyS0,115200 rdinit=/init panic=2 qa_phase=$phase systemd.unit=pwm-qa.target fstab=no systemd.gpt_auto=0 systemd.mask=timers.target systemd.mask=armbian-zram-config.service systemd.mask=armbian-ramlog.service systemd.mask=systemd-zram-setup@zram0.service" || :
+        "${dt_args[@]}" -kernel "$kernel" -initrd "$w/init.gz" -append "console=ttyS0,115200 rdinit=/init panic=2 qa_phase=$phase $video_arg systemd.unit=pwm-qa.target fstab=no systemd.gpt_auto=0 systemd.mask=timers.target systemd.mask=armbian-zram-config.service systemd.mask=armbian-ramlog.service systemd.mask=systemd-zram-setup@zram0.service" || :
     debugfs -R "dump /$phase.log $w/$phase.log" "$w/result.ext4" 2>/dev/null
     [[ -s $w/$phase.log ]] && tail -8 "$w/$phase.log"
+    if [[ -n $browser_pid ]]; then
+        if [[ $(debugfs -R "cat /$phase.pass" "$w/result.ext4" 2>/dev/null) != PASS ]]; then kill "$browser_pid" 2>/dev/null || :; fi
+        wait "$browser_pid" || { tail -20 "$w/chromium.log"; exit 1; }
+        tail -1 "$w/chromium.log"
+    fi
     [[ $(debugfs -R "cat /$phase.pass" "$w/result.ext4" 2>/dev/null) == PASS ]] || exit 1
     case "$phase" in
         install) next=installed; hash=$expected ;;
